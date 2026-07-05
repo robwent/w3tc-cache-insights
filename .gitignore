@@ -1,0 +1,14 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.sublime-*
+.idea/
+.vscode/
+
+# Logs / temp
+*.log
+*.tmp
+
+# Dependencies / build (none currently, but keep out if added)
+/vendor/
+/node_modules/

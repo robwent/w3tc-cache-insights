@@ -1,0 +1,154 @@
+<?php
+/**
+ * Records a lightweight, capped feed of cache flush/purge events by listening
+ * to W3TC's public flush actions.
+ *
+ * @package W3TC_Cache_Insights
+ */
+
+namespace W3TCCI;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * A tiny ring-buffer of recent flush events, stored in a NON-autoloaded option.
+ *
+ * Efficiency notes:
+ *  - We only touch the DB when a flush actually happens (flushes are rare).
+ *  - Events are buffered in memory during the request and written ONCE on
+ *    shutdown, so a bulk operation that flushes many posts is a single write.
+ *  - The option is never autoloaded, so it adds nothing to normal page loads.
+ */
+class Activity_Log {
+
+	const OPTION      = 'w3tcci_activity';
+	const MAX_ENTRIES = 50;
+
+	/**
+	 * Events collected during the current request.
+	 *
+	 * @var array[]
+	 */
+	private $buffer = array();
+
+	/**
+	 * Whether we've already scheduled the shutdown flush.
+	 *
+	 * @var bool
+	 */
+	private $shutdown_hooked = false;
+
+	/**
+	 * Map of W3TC action => human label.
+	 *
+	 * @var array<string,string>
+	 */
+	private $events = array(
+		'w3tc_flush_all'         => 'Flush all caches',
+		'w3tc_flush_post'        => 'Flush post',
+		'w3tc_flush_posts'       => 'Flush all posts',
+		'w3tc_flush_url'         => 'Flush URL',
+		'w3tc_flush_group'       => 'Flush group',
+		'w3tc_flush_dbcache'     => 'Flush database cache',
+		'w3tc_flush_objectcache' => 'Flush object cache',
+		'w3tc_flush_minify'      => 'Flush minify cache',
+	);
+
+	/**
+	 * Register listeners.
+	 *
+	 * @return void
+	 */
+	public function register() {
+		if ( ! apply_filters( 'w3tcci_activity_log_enabled', true ) ) {
+			return;
+		}
+
+		foreach ( array_keys( $this->events ) as $hook ) {
+			add_action(
+				$hook,
+				function () use ( $hook ) {
+					$this->record( $hook, func_get_args() );
+				},
+				999,
+				3
+			);
+		}
+	}
+
+	/**
+	 * Buffer an event and make sure it gets persisted on shutdown.
+	 *
+	 * @param string $hook Action name.
+	 * @param array  $args Hook arguments.
+	 * @return void
+	 */
+	private function record( $hook, $args ) {
+		$this->buffer[] = array(
+			'time'    => time(),
+			'event'   => isset( $this->events[ $hook ] ) ? $this->events[ $hook ] : $hook,
+			'hook'    => $hook,
+			'detail'  => $this->summarise_arg( $args ),
+			'user_id' => get_current_user_id(),
+		);
+
+		// Also bust the snapshot cache so the next dashboard view is fresh.
+		( new Collector() )->bust_cache();
+
+		if ( ! $this->shutdown_hooked ) {
+			$this->shutdown_hooked = true;
+			add_action( 'shutdown', array( $this, 'persist' ), 0 );
+		}
+	}
+
+	/**
+	 * Reduce hook args to a short, safe scalar detail.
+	 *
+	 * @param array $args Hook arguments.
+	 * @return string
+	 */
+	private function summarise_arg( $args ) {
+		if ( empty( $args ) ) {
+			return '';
+		}
+		$first = $args[0];
+		if ( is_scalar( $first ) ) {
+			return (string) $first;
+		}
+		return '';
+	}
+
+	/**
+	 * Merge buffered events into the stored ring buffer (single DB write).
+	 *
+	 * @return void
+	 */
+	public function persist() {
+		if ( empty( $this->buffer ) ) {
+			return;
+		}
+
+		$stored = get_option( self::OPTION, array() );
+		if ( ! is_array( $stored ) ) {
+			$stored = array();
+		}
+
+		// Newest first, capped.
+		$stored = array_merge( array_reverse( $this->buffer ), $stored );
+		$stored = array_slice( $stored, 0, self::MAX_ENTRIES );
+
+		update_option( self::OPTION, $stored, false );
+
+		$this->buffer = array();
+	}
+
+	/**
+	 * Read the stored feed (newest first).
+	 *
+	 * @return array[]
+	 */
+	public static function get_entries() {
+		$stored = get_option( self::OPTION, array() );
+		return is_array( $stored ) ? $stored : array();
+	}
+}

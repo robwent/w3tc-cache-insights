@@ -1,0 +1,419 @@
+/**
+ * W3TC Cache Insights — admin dashboard.
+ *
+ * Fetches read-only cache state from the plugin's REST routes and renders it.
+ * Uses wp.apiFetch so the REST nonce is handled for us.
+ */
+( function () {
+	'use strict';
+
+	var apiFetch = window.wp && window.wp.apiFetch;
+	var ns = ( window.W3TCCI && window.W3TCCI.namespace ) || 'w3tc-cache-insights/v1';
+	var app = document.getElementById( 'w3tcci-app' );
+	var __ = ( window.wp && window.wp.i18n && window.wp.i18n.__ )
+		? window.wp.i18n.__
+		: function ( s ) { return s; };
+
+	if ( ! apiFetch || ! app ) {
+		return;
+	}
+
+	function el( tag, attrs, children ) {
+		var node = document.createElement( tag );
+		attrs = attrs || {};
+		Object.keys( attrs ).forEach( function ( k ) {
+			if ( k === 'class' ) {
+				node.className = attrs[ k ];
+			} else if ( k === 'text' ) {
+				node.textContent = attrs[ k ];
+			} else {
+				node.setAttribute( k, attrs[ k ] );
+			}
+		} );
+		( children || [] ).forEach( function ( c ) {
+			if ( c ) {
+				node.appendChild( typeof c === 'string' ? document.createTextNode( c ) : c );
+			}
+		} );
+		return node;
+	}
+
+	function card( title, body ) {
+		return el( 'div', { class: 'w3tcci-card' }, [
+			el( 'h2', { text: title } ),
+			body,
+		] );
+	}
+
+	function num( n ) {
+		if ( n === null || n === undefined || n === '' ) {
+			return '—';
+		}
+		return Number( n ).toLocaleString();
+	}
+
+	function badge( on ) {
+		return el( 'span', {
+			class: 'w3tcci-badge ' + ( on ? 'is-on' : 'is-off' ),
+			text: on ? __( 'On', 'w3tc-cache-insights' ) : __( 'Off', 'w3tc-cache-insights' ),
+		} );
+	}
+
+	function renderModules( snapshot ) {
+		var table = el( 'table', { class: 'widefat striped' } );
+		var thead = el( 'thead', {}, [
+			el( 'tr', {}, [
+				el( 'th', { text: __( 'Module', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Status', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Engine', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Size', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Entries', 'w3tc-cache-insights' ) } ),
+			] ),
+		] );
+		var tbody = el( 'tbody' );
+
+		Object.keys( snapshot.modules ).forEach( function ( key ) {
+			var m = snapshot.modules[ key ];
+			var size = '—';
+			var entries = '—';
+
+			if ( m.type === 'disk' && m.enabled ) {
+				size = m.bytes_human || '—';
+				if ( m.timeout_occurred ) {
+					size = '≈ ' + size;
+				}
+				entries = num( m.items );
+			} else if ( m.type === 'memory' && m.enabled ) {
+				size = el( 'em', { text: __( 'see backend below', 'w3tc-cache-insights' ) } );
+			}
+
+			tbody.appendChild( el( 'tr', {}, [
+				el( 'td', {}, [ el( 'strong', { text: m.label } ) ] ),
+				el( 'td', {}, [ badge( m.enabled ) ] ),
+				el( 'td', { text: m.engine_label || '—' } ),
+				el( 'td', {}, [ typeof size === 'string' ? document.createTextNode( size ) : size ] ),
+				el( 'td', { text: entries } ),
+			] ) );
+		} );
+
+		table.appendChild( thead );
+		table.appendChild( tbody );
+		return table;
+	}
+
+	function renderBackends( backends ) {
+		var keys = Object.keys( backends || {} );
+		if ( ! keys.length ) {
+			return el( 'p', { class: 'description', text: __( 'No in-memory backend (Redis / Memcached / APCu) is configured — all caches are on disk.', 'w3tc-cache-insights' ) } );
+		}
+
+		var wrap = el( 'div', { class: 'w3tcci-backends' } );
+		keys.forEach( function ( k ) {
+			var b = backends[ k ];
+			var rows = [
+				[ __( 'Memory used', 'w3tc-cache-insights' ), b.size_human || '—' ],
+				[ __( 'Hit rate', 'w3tc-cache-insights' ), b.hit_rate !== null ? b.hit_rate + '%' : '—' ],
+				[ __( 'Gets', 'w3tc-cache-insights' ), num( b.get_calls ) ],
+				[ __( 'Hits', 'w3tc-cache-insights' ), num( b.get_hits ) ],
+			];
+			var dl = el( 'dl', { class: 'w3tcci-stats' } );
+			rows.forEach( function ( r ) {
+				dl.appendChild( el( 'dt', { text: r[ 0 ] } ) );
+				dl.appendChild( el( 'dd', { text: String( r[ 1 ] ) } ) );
+			} );
+			wrap.appendChild( el( 'div', { class: 'w3tcci-backend' }, [
+				el( 'h3', { text: b.label || k } ),
+				dl,
+			] ) );
+		} );
+		return wrap;
+	}
+
+	function renderActivity( entries ) {
+		if ( ! entries || ! entries.length ) {
+			return el( 'p', { class: 'description', text: __( 'No flushes recorded yet.', 'w3tc-cache-insights' ) } );
+		}
+		var list = el( 'ul', { class: 'w3tcci-feed' } );
+		entries.forEach( function ( e ) {
+			var when = new Date( e.time * 1000 ).toLocaleString();
+			var text = e.event + ( e.detail ? ' — ' + e.detail : '' );
+			list.appendChild( el( 'li', {}, [
+				el( 'span', { class: 'w3tcci-feed-when', text: when } ),
+				el( 'span', { class: 'w3tcci-feed-what', text: text } ),
+			] ) );
+		} );
+		return list;
+	}
+
+	function renderPurgeLog( modules ) {
+		var wrap = el( 'div' );
+		Object.keys( modules ).forEach( function ( key ) {
+			var mod = modules[ key ];
+			var body;
+			if ( ! mod.enabled ) {
+				body = el( 'p', { class: 'description', text: __( 'Purge logging is off for this module (enable it in W3TC → Debug).', 'w3tc-cache-insights' ) } );
+			} else if ( ! mod.entries.length ) {
+				body = el( 'p', { class: 'description', text: __( 'No entries.', 'w3tc-cache-insights' ) } );
+			} else {
+				body = el( 'ul', { class: 'w3tcci-feed' } );
+				mod.entries.forEach( function ( entry ) {
+					body.appendChild( el( 'li', {}, [
+						el( 'span', { class: 'w3tcci-feed-when', text: entry.date } ),
+						el( 'span', { class: 'w3tcci-feed-what', text: entry.message + ( entry.username ? ' (' + entry.username + ')' : '' ) } ),
+					] ) );
+				} );
+			}
+			wrap.appendChild( el( 'div', { class: 'w3tcci-purge-mod' }, [
+				el( 'h3', { text: key } ),
+				body,
+			] ) );
+		} );
+		return wrap;
+	}
+
+	function pill( label, count, cls ) {
+		if ( ! count ) {
+			return null;
+		}
+		return el( 'span', { class: 'w3tcci-pill ' + ( cls || '' ), text: count + ' ' + label } );
+	}
+
+	function flagBadges( flags ) {
+		return ( flags || [] ).map( function ( f ) {
+			return el( 'span', { class: 'w3tcci-flag', text: f.replace( 'variant:', '' ) } );
+		} );
+	}
+
+	// Renders one level of the tree into `container`; `nav(path)` reloads.
+	function renderTree( data, container, nav ) {
+		container.innerHTML = '';
+
+		if ( ! data.supported ) {
+			container.appendChild( el( 'p', { class: 'description', text: data.reason || __( 'Not available.', 'w3tc-cache-insights' ) } ) );
+			return;
+		}
+
+		// Breadcrumb.
+		var crumbs = el( 'div', { class: 'w3tcci-crumbs' } );
+		( data.breadcrumb || [] ).forEach( function ( c, i ) {
+			if ( i > 0 ) {
+				crumbs.appendChild( document.createTextNode( ' / ' ) );
+			}
+			var last = i === data.breadcrumb.length - 1;
+			if ( last ) {
+				crumbs.appendChild( el( 'strong', { text: c.name } ) );
+			} else {
+				var a = el( 'a', { href: '#', text: c.name } );
+				a.addEventListener( 'click', function ( ev ) { ev.preventDefault(); nav( c.path ); } );
+				crumbs.appendChild( a );
+			}
+		} );
+		container.appendChild( crumbs );
+
+		// Level summary.
+		if ( data.summary ) {
+			var s = data.summary;
+			var parts = [
+				s.pages.toLocaleString() + ' ' + __( 'pages', 'w3tc-cache-insights' ),
+				s.live.toLocaleString() + ' ' + __( 'live', 'w3tc-cache-insights' ),
+			];
+			if ( s.expired ) {
+				parts.push( s.expired.toLocaleString() + ' ' + __( 'expired', 'w3tc-cache-insights' ) );
+			}
+			parts.push( s.bytes_human );
+			if ( s.stale_pages ) {
+				parts.push( __( 'stale:', 'w3tc-cache-insights' ) + ' ' + s.stale_pages.toLocaleString() + ' ' +
+					__( 'pages', 'w3tc-cache-insights' ) + ' / ' + s.stale_bytes_human );
+			}
+			container.appendChild( el( 'p', { class: 'w3tcci-tree-summary', text: parts.join( '  ·  ' ) } ) );
+		}
+
+		// Folders.
+		if ( data.folders.length ) {
+			var table = el( 'table', { class: 'widefat striped w3tcci-tree' } );
+			table.appendChild( el( 'thead', {}, [ el( 'tr', {}, [
+				el( 'th', { text: __( 'Folder', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Pages', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Size', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'State', 'w3tc-cache-insights' ) } ),
+			] ) ] ) );
+			var tbody = el( 'tbody' );
+			data.folders.forEach( function ( f ) {
+				var nameLink = el( 'a', { href: '#', class: 'w3tcci-folder', text: f.name } );
+				nameLink.addEventListener( 'click', function ( ev ) { ev.preventDefault(); nav( f.path ); } );
+
+				var live = Math.max( 0, f.pages - f.expired );
+				var state = el( 'td' );
+				[
+					pill( __( 'live', 'w3tc-cache-insights' ), live, 'is-live' ),
+					pill( __( 'expired', 'w3tc-cache-insights' ), f.expired, 'is-expired' ),
+				].forEach( function ( p ) { if ( p ) { state.appendChild( p ); } } );
+				if ( f.stale_pages ) {
+					state.appendChild( el( 'span', {
+						class: 'w3tcci-pill is-stale',
+						title: __( 'Pages with an _old regeneration copy still on disk', 'w3tc-cache-insights' ),
+						text: f.stale_pages.toLocaleString() + ' ' + __( 'stale', 'w3tc-cache-insights' ) + ' · ' + f.stale_bytes_human,
+					} ) );
+				}
+
+				tbody.appendChild( el( 'tr', {}, [
+					el( 'td', {}, [ el( 'span', { class: 'dashicons dashicons-portfolio' } ), nameLink ] ),
+					el( 'td', { text: ( f.truncated ? '≥ ' : '' ) + f.pages.toLocaleString() } ),
+					el( 'td', { text: ( f.truncated ? '≥ ' : '' ) + f.bytes_human } ),
+					state,
+				] ) );
+			} );
+			table.appendChild( tbody );
+			container.appendChild( table );
+
+			if ( data.folders_shown < data.folders_total ) {
+				container.appendChild( el( 'p', { class: 'description', text:
+					__( 'Showing largest', 'w3tc-cache-insights' ) + ' ' + data.folders_shown + ' ' +
+					__( 'of', 'w3tc-cache-insights' ) + ' ' + data.folders_total + ' ' + __( 'folders.', 'w3tc-cache-insights' ) } ) );
+			}
+		}
+
+		// Pages cached at this exact level.
+		if ( data.pages.length ) {
+			var ptable = el( 'table', { class: 'widefat striped' } );
+			ptable.appendChild( el( 'thead', {}, [ el( 'tr', {}, [
+				el( 'th', { text: __( 'Page at this level', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Size', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Cached', 'w3tc-cache-insights' ) } ),
+			] ) ] ) );
+			var ptbody = el( 'tbody' );
+			data.pages.forEach( function ( u ) {
+				var urlCell = el( 'td', {}, [ el( 'a', { href: u.url, target: '_blank', rel: 'noreferrer', text: u.url } ) ] );
+				if ( u.expired ) {
+					urlCell.appendChild( document.createTextNode( ' ' ) );
+					urlCell.appendChild( el( 'span', { class: 'w3tcci-pill is-expired', text: __( 'expired', 'w3tc-cache-insights' ) } ) );
+				}
+				flagBadges( u.flags ).forEach( function ( b ) {
+					urlCell.appendChild( document.createTextNode( ' ' ) );
+					urlCell.appendChild( b );
+				} );
+				ptbody.appendChild( el( 'tr', {}, [
+					urlCell,
+					el( 'td', { text: u.bytes_human + ' · ' + u.variants + ' ' + __( 'files', 'w3tc-cache-insights' ) } ),
+					el( 'td', { text: u.cached_at ? new Date( u.cached_at * 1000 ).toLocaleString() : '—' } ),
+				] ) );
+			} );
+			ptable.appendChild( ptbody );
+			container.appendChild( ptable );
+		}
+
+		if ( ! data.folders.length && ! data.pages.length ) {
+			container.appendChild( el( 'p', { class: 'description', text: __( 'Nothing cached here.', 'w3tc-cache-insights' ) } ) );
+		}
+
+		if ( data.budget_exhausted ) {
+			container.appendChild( el( 'p', { class: 'description', text: __( 'Some counts are partial — the scan hit its file budget.', 'w3tc-cache-insights' ) } ) );
+		}
+	}
+
+	function renderCacheDir( data ) {
+		if ( ! data.dirs || ! data.dirs.length ) {
+			return el( 'p', { class: 'description', text: __( 'The cache folder is empty or was not found.', 'w3tc-cache-insights' ) } );
+		}
+
+		var wrap = el( 'div' );
+		wrap.appendChild( el( 'p', { class: 'description', text:
+			data.base + ' — ' + __( 'total', 'w3tc-cache-insights' ) + ' ' +
+			( data.timeout ? '≈ ' : '' ) + data.total_human } ) );
+
+		var table = el( 'table', { class: 'widefat striped' } );
+		table.appendChild( el( 'thead', {}, [ el( 'tr', {}, [
+			el( 'th', { text: __( 'Folder', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Purpose', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Size', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Files', 'w3tc-cache-insights' ) } ),
+		] ) ] ) );
+		var tbody = el( 'tbody' );
+		data.dirs.forEach( function ( d ) {
+			tbody.appendChild( el( 'tr', {}, [
+				el( 'td', {}, [ el( 'code', { text: d.name } ) ] ),
+				el( 'td', { text: d.label || '—' } ),
+				el( 'td', { text: ( d.timeout ? '≈ ' : '' ) + d.bytes_human } ),
+				el( 'td', { text: d.items.toLocaleString() } ),
+			] ) );
+		} );
+		table.appendChild( tbody );
+		wrap.appendChild( table );
+		return wrap;
+	}
+
+	function error( msg ) {
+		app.innerHTML = '';
+		app.appendChild( el( 'div', { class: 'notice notice-error' }, [ el( 'p', { text: msg } ) ] ) );
+	}
+
+	function load( force ) {
+		app.innerHTML = '';
+		app.appendChild( el( 'p', { class: 'w3tcci-loading', text: __( 'Loading…', 'w3tc-cache-insights' ) } ) );
+
+		Promise.all( [
+			apiFetch( { path: ns + '/snapshot' + ( force ? '?force=true' : '' ) } ),
+			apiFetch( { path: ns + '/activity' } ),
+			apiFetch( { path: ns + '/purge-log' } ),
+		] ).then( function ( res ) {
+			var snapshot = res[ 0 ];
+			var activity = res[ 1 ];
+			var purge = res[ 2 ];
+
+			app.innerHTML = '';
+
+			var meta = el( 'p', { class: 'w3tcci-meta description' }, [
+				document.createTextNode(
+					( snapshot.cached ? __( 'Cached snapshot', 'w3tc-cache-insights' ) : __( 'Fresh snapshot', 'w3tc-cache-insights' ) ) +
+					' · ' + new Date( snapshot.generated_at * 1000 ).toLocaleString() +
+					' · W3TC ' + snapshot.w3tc_version
+				),
+			] );
+			app.appendChild( meta );
+
+			app.appendChild( card( __( 'Cache modules', 'w3tc-cache-insights' ), renderModules( snapshot ) ) );
+			app.appendChild( card( __( 'Memory backends', 'w3tc-cache-insights' ), renderBackends( snapshot.backends ) ) );
+			app.appendChild( card( __( 'Recent flushes', 'w3tc-cache-insights' ), renderActivity( activity.entries ) ) );
+			app.appendChild( card( __( 'Purge log', 'w3tc-cache-insights' ), renderPurgeLog( purge.modules ) ) );
+
+			// Cache directory overview — everything under wp-content/cache,
+			// including housekeeping dirs. Lazy so it never blocks the paint.
+			var dirBody = el( 'p', { class: 'w3tcci-loading', text: __( 'Loading…', 'w3tc-cache-insights' ) } );
+			var dirCard = card( __( 'Cache directory', 'w3tc-cache-insights' ), dirBody );
+			app.appendChild( dirCard );
+			apiFetch( { path: ns + '/cache-dir' } ).then( function ( dir ) {
+				dirCard.replaceChild( renderCacheDir( dir ), dirBody );
+			} ).catch( function () {
+				dirBody.textContent = __( 'Could not read the cache directory.', 'w3tc-cache-insights' );
+			} );
+
+			// Page-cache explorer — a lazy directory browser. Each navigation
+			// reads just one level, so it scales to large caches.
+			var treeBody = el( 'div', {}, [ el( 'p', { class: 'w3tcci-loading', text: __( 'Loading…', 'w3tc-cache-insights' ) } ) ] );
+			app.appendChild( card( __( 'Page cache explorer', 'w3tc-cache-insights' ), treeBody ) );
+
+			function navTree( path ) {
+				treeBody.innerHTML = '';
+				treeBody.appendChild( el( 'p', { class: 'w3tcci-loading', text: __( 'Loading…', 'w3tc-cache-insights' ) } ) );
+				apiFetch( { path: ns + '/tree?path=' + encodeURIComponent( path || '' ) } ).then( function ( tree ) {
+					renderTree( tree, treeBody, navTree );
+				} ).catch( function () {
+					treeBody.innerHTML = '';
+					treeBody.appendChild( el( 'p', { class: 'description', text: __( 'Could not read the cache tree.', 'w3tc-cache-insights' ) } ) );
+				} );
+			}
+			navTree( '' );
+		} ).catch( function ( e ) {
+			error( ( e && e.message ) || __( 'Failed to load cache data.', 'w3tc-cache-insights' ) );
+		} );
+	}
+
+	document.addEventListener( 'click', function ( ev ) {
+		if ( ev.target && ev.target.id === 'w3tcci-refresh' ) {
+			ev.preventDefault();
+			load( true );
+		}
+	} );
+
+	load( false );
+} )();

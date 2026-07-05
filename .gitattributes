@@ -1,0 +1,7 @@
+# Normalise line endings to LF to avoid CRLF churn on Windows/WSL setups.
+* text=auto eol=lf
+
+# Keep dev/build artefacts out of release archives.
+/.gitattributes export-ignore
+/.gitignore    export-ignore
+/README.md     export-ignore

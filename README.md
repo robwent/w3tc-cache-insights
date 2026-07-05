@@ -1,0 +1,72 @@
+# W3TC Cache Insights
+
+A lightweight, **read-only** dashboard for [W3 Total Cache](https://wordpress.org/plugins/w3-total-cache/) that answers a simple question: *what is actually being cached right now?*
+
+It reuses W3TC's own measurement code rather than reinventing it, and is deliberately built to add **zero overhead to normal page loads** — everything is computed on demand from an admin screen and cached briefly.
+
+> No W3TC Pro licence and no debug logging required. Works on the free version.
+
+## What it shows
+
+- **Cache modules** — page, database, object and minify cache: whether each is on, which engine it uses (Disk, Redis, Memcached, APCu…), and for disk engines the on-disk **size** and **entry count**.
+- **Cache directory** — every sub-folder of `wp-content/cache` sized, including the housekeeping dirs the per-module view doesn't cover (`tmp`, `log`, `config`, `fragment`). Engine-agnostic; answers "what's actually in the cache folder". (Note: WordPress core doesn't write a page cache here — that's W3TC; the `wp-cache-*`/`supercache/` files you may remember are a *WP Super Cache* thing.)
+- **Page cache explorer** — because the disk (Enhanced) page cache mirrors your URL structure on disk, it's browsable as a folder tree. Each folder shows a **recursive rollup** — how many distinct pages are cached beneath it, their total size, and a live / expired / stale-copy breakdown — so a folder like `charter-yachts` tells you how many of that post type are currently cached. Navigation is lazy (one directory level per request) and bounded by a shared file budget, so it scales to very large caches. Individual pages show reconstructed URLs with variant badges (ssl / gzip / mobile). (Memory engines hash their keys, so this is disk-only.)
+  - **Stale awareness:** a raw file count includes entries W3TC has invalidated but not yet garbage-collected. The explorer distinguishes them: pages older than `pgcache.lifetime` are flagged **expired (pending GC)**, and pages with a leftover `*_old` regeneration copy are counted as **stale** — reported **per page** (like-for-like with the live count) plus the **disk bytes** those copies occupy, so you can see both how much of a count is genuinely live and how much disk the stale copies are costing. Each level also shows a summary line (pages / live / expired / size / stale).
+  - **Engine requirement:** the explorer needs **Disk: Enhanced** specifically. On **Disk: Basic** (hashed filenames) or **Redis/Memcached** (hashed keys) URLs can't be reconstructed, so it shows a clear explanation instead — the rest of the dashboard still works on any engine.
+- **Memory backends** — live Redis / Memcached / APCu stats (memory used, hit rate, gets/hits) for whichever backend W3TC is configured to use.
+- **Recent flushes** — a capped feed of cache flush/purge events captured from W3TC's public flush hooks.
+- **Purge log** — recent per-module purge entries, when W3TC's purge logging is enabled.
+
+## How it stays light
+
+- Cheap "overview" data (engine per module) is read from config and is effectively free.
+- Expensive work (walking the disk cache) runs **only** when you open the dashboard, is bounded by a wall-clock **timeout**, and is throttled behind a short-lived transient so refreshes don't re-scan the tree.
+- The flush feed only writes to the database when a flush actually happens, buffers events in memory during a request, and writes **once** on shutdown to a **non-autoloaded** option.
+
+## Which W3TC internals it uses
+
+Only a tiny part of W3TC is a stable public API (`w3tc_config()`, `w3tc_flush_*()`, documented `w3tc_*` hooks). Everything else this plugin reads is *internal* and therefore guarded with `class_exists()` / `method_exists()` and degrades gracefully if it changes:
+
+| Data | Source |
+| --- | --- |
+| Active engine per module | `w3tc_config()->get_string('{module}.engine')` |
+| Disk cache dir | `\W3TC\Util_Environment::cache_dir()` / `W3TC_CACHE_*` constants |
+| Live Redis/Memcached/APCu stats | `\W3TC\UsageStatistics_Sources::w3tc_usage_statistics_metric_values()` (runs the `w3tc_usage_statistics_sources` filter) |
+| Engine display names | `\W3TC\Cache::engine_name()` |
+| Purge log | `\W3TC\Util_DebugPurgeLog_Reader::read()` |
+| Flush feed | public actions `w3tc_flush_all`, `w3tc_flush_post`, `w3tc_flush_posts`, `w3tc_flush_url`, `w3tc_flush_group`, `w3tc_flush_dbcache`, `w3tc_flush_objectcache`, `w3tc_flush_minify` |
+
+It deliberately **avoids** W3TC's history/hit-rate counters (`w3tc_stats_history`), which require W3TC Pro plus per-module debug logging.
+
+## Filters
+
+| Filter | Default | Purpose |
+| --- | --- | --- |
+| `w3tcci_snapshot_ttl` | `300` | Seconds to cache a computed snapshot. |
+| `w3tcci_walk_timeout` | `10` | Max seconds spent walking a disk cache directory. |
+| `w3tcci_pages_file_cap` | `5000` | Max cache files scanned when building the flat cached-pages list. |
+| `w3tcci_tree_file_budget` | `20000` | Max files scanned per explorer level (shared across that level's folder rollups). |
+| `w3tcci_tree_max_folders` | `500` | Max folders returned per explorer level (largest-first). |
+| `w3tcci_activity_log_enabled` | `true` | Turn the flush feed on/off. |
+
+## REST API
+
+All routes are read-only and require `manage_options`.
+
+- `GET /wp-json/w3tc-cache-insights/v1/overview`
+- `GET /wp-json/w3tc-cache-insights/v1/snapshot?force=true`
+- `GET /wp-json/w3tc-cache-insights/v1/cache-dir` (whole cache folder, per sub-dir)
+- `GET /wp-json/w3tc-cache-insights/v1/tree?path=charter-yachts` (explorer; one level)
+- `GET /wp-json/w3tc-cache-insights/v1/pages?limit=200` (flat list alternative)
+- `GET /wp-json/w3tc-cache-insights/v1/activity`
+- `GET /wp-json/w3tc-cache-insights/v1/purge-log`
+
+## Requirements
+
+- WordPress 5.6+
+- PHP 7.2+
+- W3 Total Cache (tested against 2.9.x)
+
+## License
+
+GPL-2.0-or-later.
