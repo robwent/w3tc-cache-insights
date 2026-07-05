@@ -55,6 +55,19 @@ class Plugin {
 	}
 
 	/**
+	 * Asset version string that changes whenever the file changes, so a CDN or
+	 * browser can't serve a stale admin.js/css after a deploy (the plugin
+	 * version alone stays pinned between releases).
+	 *
+	 * @param string $rel Path relative to the plugin root, e.g. 'assets/admin.js'.
+	 * @return string
+	 */
+	public static function asset_ver( $rel ) {
+		$mtime = @filemtime( W3TCCI_DIR . ltrim( $rel, '/' ) ); // phpcs:ignore WordPress.PHP.NoSilentErrors.Discouraged
+		return $mtime ? W3TCCI_VERSION . '.' . $mtime : W3TCCI_VERSION;
+	}
+
+	/**
 	 * Initialise hooks.
 	 *
 	 * @return void

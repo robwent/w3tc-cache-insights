@@ -61,14 +61,14 @@ class Dashboard_Widget {
 			'w3tc-cache-insights',
 			W3TCCI_URL . 'assets/admin.css',
 			array(),
-			W3TCCI_VERSION
+			Plugin::asset_ver( 'assets/admin.css' )
 		);
 
 		wp_enqueue_script(
 			'w3tc-cache-insights-widget',
 			W3TCCI_URL . 'assets/widget.js',
 			array( 'wp-api-fetch', 'wp-i18n' ),
-			W3TCCI_VERSION,
+			Plugin::asset_ver( 'assets/widget.js' ),
 			true
 		);
 

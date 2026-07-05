@@ -63,14 +63,14 @@ class Admin {
 			self::SLUG,
 			W3TCCI_URL . 'assets/admin.css',
 			array(),
-			W3TCCI_VERSION
+			Plugin::asset_ver( 'assets/admin.css' )
 		);
 
 		wp_enqueue_script(
 			self::SLUG,
 			W3TCCI_URL . 'assets/admin.js',
 			array( 'wp-api-fetch', 'wp-i18n' ),
-			W3TCCI_VERSION,
+			Plugin::asset_ver( 'assets/admin.js' ),
 			true
 		);
 
