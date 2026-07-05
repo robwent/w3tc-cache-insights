@@ -417,6 +417,7 @@ class Collector {
 						'bytes_human'       => size_format( $r['bytes'], 2 ),
 						'expired'           => $r['expired'],
 						'stale_pages'       => $r['stale_pages'],
+						'orphaned'          => $r['orphaned'],
 						'stale_bytes'       => $r['stale_bytes'],
 						'stale_bytes_human' => size_format( $r['stale_bytes'], 2 ),
 						'newest_mtime'      => $r['newest'],
@@ -478,6 +479,7 @@ class Collector {
 			'pages'       => 0,
 			'expired'     => 0,
 			'stale_pages' => 0,
+			'orphaned'    => 0,
 			'stale_bytes' => $level_stale_bytes,
 			'bytes'       => $level_stale_bytes,
 		);
@@ -485,6 +487,7 @@ class Collector {
 			$summary['pages']       += $f['pages'];
 			$summary['expired']     += $f['expired'];
 			$summary['stale_pages'] += $f['stale_pages'];
+			$summary['orphaned']    += $f['orphaned'];
 			$summary['stale_bytes'] += $f['stale_bytes'];
 			$summary['bytes']       += $f['bytes'];
 		}
@@ -524,14 +527,16 @@ class Collector {
 	 * primary index file (all variants of a URL live in one directory), so the
 	 * count reflects distinct cached URLs, not variant files.
 	 *
-	 * Stale accounting is kept per-PAGE (how many cached pages have at least one
-	 * `_old` regeneration copy) plus the total bytes those copies occupy — so it
-	 * compares like-for-like against the live page count and shows the disk cost.
+	 * Stale accounting, all measured per-directory (a directory = one cached URL):
+	 *  - `stale_pages`: LIVE pages that also carry an `_old` regeneration backup.
+	 *  - `orphaned`:    directories whose live primary is gone, leaving ONLY
+	 *                   `_old` copies — dead weight from a purge/expiry.
+	 *  - `stale_bytes`: total disk used by every `_old` file (both cases).
 	 *
 	 * @param string $dir      Directory to walk.
 	 * @param int    $lifetime Page cache lifetime in seconds (0 = never expires).
 	 * @param array  $budget   Shared budget, passed by reference: ['files'=>int].
-	 * @return array{pages:int,bytes:int,expired:int,stale_pages:int,stale_bytes:int,newest:int,truncated:bool}
+	 * @return array{pages:int,bytes:int,expired:int,stale_pages:int,orphaned:int,stale_bytes:int,newest:int,truncated:bool}
 	 */
 	private function rollup( $dir, $lifetime, &$budget ) {
 		$res = array(
@@ -539,6 +544,7 @@ class Collector {
 			'bytes'       => 0,
 			'expired'     => 0,
 			'stale_pages' => 0,
+			'orphaned'    => 0,
 			'stale_bytes' => 0,
 			'newest'      => 0,
 			'truncated'   => false,
@@ -572,6 +578,7 @@ class Collector {
 				$res['bytes']       += $child['bytes'];
 				$res['expired']     += $child['expired'];
 				$res['stale_pages'] += $child['stale_pages'];
+				$res['orphaned']    += $child['orphaned'];
 				$res['stale_bytes'] += $child['stale_bytes'];
 				$res['newest']       = max( $res['newest'], $child['newest'] );
 				if ( $child['truncated'] ) {
@@ -602,7 +609,8 @@ class Collector {
 
 		closedir( $dh );
 
-		// This directory hosts a distinct page if it holds a primary index file.
+		// A directory holding a primary index file IS a cached page. One that
+		// holds only `_old` copies is an orphan — the live page is gone.
 		if ( $dir_primary_mtime >= 0 ) {
 			++$res['pages'];
 			if ( $lifetime > 0 && ( time() - $dir_primary_mtime ) > $lifetime ) {
@@ -611,6 +619,8 @@ class Collector {
 			if ( $dir_has_old ) {
 				++$res['stale_pages'];
 			}
+		} elseif ( $dir_has_old ) {
+			++$res['orphaned'];
 		}
 
 		return $res;

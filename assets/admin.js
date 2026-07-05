@@ -52,6 +52,20 @@
 		return Number( n ).toLocaleString();
 	}
 
+	function humanizeDuration( sec ) {
+		sec = Number( sec ) || 0;
+		if ( sec <= 0 ) {
+			return __( 'never', 'w3tc-cache-insights' );
+		}
+		var d = Math.floor( sec / 86400 );
+		if ( d >= 1 ) { return d + __( 'd', 'w3tc-cache-insights' ); }
+		var h = Math.floor( sec / 3600 );
+		if ( h >= 1 ) { return h + __( 'h', 'w3tc-cache-insights' ); }
+		var m = Math.floor( sec / 60 );
+		if ( m >= 1 ) { return m + __( 'm', 'w3tc-cache-insights' ); }
+		return sec + __( 's', 'w3tc-cache-insights' );
+	}
+
 	function badge( on ) {
 		return el( 'span', {
 			class: 'w3tcci-badge ' + ( on ? 'is-on' : 'is-off' ),
@@ -220,11 +234,16 @@
 			if ( s.expired ) {
 				parts.push( s.expired.toLocaleString() + ' ' + __( 'expired', 'w3tc-cache-insights' ) );
 			}
+			if ( s.orphaned ) {
+				parts.push( s.orphaned.toLocaleString() + ' ' + __( 'orphaned', 'w3tc-cache-insights' ) );
+			}
 			parts.push( s.bytes_human );
-			// Always show stale — "stale: 0" is meaningful (they're transient
-			// regeneration copies, so zero is the normal steady state).
-			parts.push( __( 'stale:', 'w3tc-cache-insights' ) + ' ' + s.stale_pages.toLocaleString() + ' ' +
-				__( 'pages', 'w3tc-cache-insights' ) + ' / ' + s.stale_bytes_human );
+			if ( s.stale_bytes > 0 ) {
+				parts.push( s.stale_bytes_human + ' ' + __( 'in _old copies', 'w3tc-cache-insights' ) );
+			}
+			if ( data.lifetime ) {
+				parts.push( __( 'expires after', 'w3tc-cache-insights' ) + ' ' + humanizeDuration( data.lifetime ) );
+			}
 			container.appendChild( el( 'p', { class: 'w3tcci-tree-summary', text: parts.join( '  ·  ' ) } ) );
 		}
 
@@ -247,12 +266,13 @@
 				[
 					pill( __( 'live', 'w3tc-cache-insights' ), live, 'is-live' ),
 					pill( __( 'expired', 'w3tc-cache-insights' ), f.expired, 'is-expired' ),
+					pill( __( 'orphaned', 'w3tc-cache-insights' ), f.orphaned, 'is-orphaned' ),
 				].forEach( function ( p ) { if ( p ) { state.appendChild( p ); } } );
-				if ( f.stale_pages ) {
+				if ( f.stale_bytes > 0 ) {
 					state.appendChild( el( 'span', {
 						class: 'w3tcci-pill is-stale',
-						title: __( 'Pages with an _old regeneration copy still on disk', 'w3tc-cache-insights' ),
-						text: f.stale_pages.toLocaleString() + ' ' + __( 'stale', 'w3tc-cache-insights' ) + ' · ' + f.stale_bytes_human,
+						title: __( 'Disk used by _old regeneration copies (live backups + orphans)', 'w3tc-cache-insights' ),
+						text: f.stale_bytes_human + ' ' + __( '_old', 'w3tc-cache-insights' ),
 					} ) );
 				}
 

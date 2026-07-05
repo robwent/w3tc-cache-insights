@@ -171,9 +171,14 @@
 	color: #a45c17;
 }
 
+.w3tcci-pill.is-orphaned {
+	background: #fbeaea;
+	color: #b32d2e;
+}
+
 .w3tcci-pill.is-stale {
-	background: #f6e9ec;
-	color: #9b2c3a;
+	background: #f0f0f1;
+	color: #646970;
 }
 
 /* Dashboard widget */
