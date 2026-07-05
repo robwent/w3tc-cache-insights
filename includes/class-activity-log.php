@@ -88,7 +88,7 @@ class Activity_Log {
 			'time'    => time(),
 			'event'   => isset( $this->events[ $hook ] ) ? $this->events[ $hook ] : $hook,
 			'hook'    => $hook,
-			'detail'  => $this->summarise_arg( $args ),
+			'detail'  => $this->describe( $hook, $args ),
 			'user_id' => get_current_user_id(),
 		);
 
@@ -99,6 +99,38 @@ class Activity_Log {
 			$this->shutdown_hooked = true;
 			add_action( 'shutdown', array( $this, 'persist' ), 0 );
 		}
+	}
+
+	/**
+	 * Build a human-readable detail for an event. For post flushes we resolve
+	 * the post title (falling back to the ID) so the feed reads "Some Yacht
+	 * (#399753, charter_yacht)" rather than a bare number.
+	 *
+	 * Resolved at record time — the post still exists during the flush — so the
+	 * stored feed needs no further lookups when displayed.
+	 *
+	 * @param string $hook Action name.
+	 * @param array  $args Hook arguments.
+	 * @return string
+	 */
+	private function describe( $hook, $args ) {
+		$first = empty( $args ) ? null : $args[0];
+
+		if ( 'w3tc_flush_post' === $hook && is_numeric( $first ) ) {
+			$id    = (int) $first;
+			$title = html_entity_decode( wp_strip_all_tags( (string) get_the_title( $id ) ), ENT_QUOTES );
+			$title = trim( $title );
+			$type  = get_post_type( $id );
+
+			if ( '' !== $title ) {
+				return $type
+					? sprintf( '%s (#%d, %s)', $title, $id, $type )
+					: sprintf( '%s (#%d)', $title, $id );
+			}
+			return '#' . $id;
+		}
+
+		return $this->summarise_arg( $args );
 	}
 
 	/**

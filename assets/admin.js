@@ -221,10 +221,10 @@
 				parts.push( s.expired.toLocaleString() + ' ' + __( 'expired', 'w3tc-cache-insights' ) );
 			}
 			parts.push( s.bytes_human );
-			if ( s.stale_pages ) {
-				parts.push( __( 'stale:', 'w3tc-cache-insights' ) + ' ' + s.stale_pages.toLocaleString() + ' ' +
-					__( 'pages', 'w3tc-cache-insights' ) + ' / ' + s.stale_bytes_human );
-			}
+			// Always show stale — "stale: 0" is meaningful (they're transient
+			// regeneration copies, so zero is the normal steady state).
+			parts.push( __( 'stale:', 'w3tc-cache-insights' ) + ' ' + s.stale_pages.toLocaleString() + ' ' +
+				__( 'pages', 'w3tc-cache-insights' ) + ' / ' + s.stale_bytes_human );
 			container.appendChild( el( 'p', { class: 'w3tcci-tree-summary', text: parts.join( '  ·  ' ) } ) );
 		}
 
