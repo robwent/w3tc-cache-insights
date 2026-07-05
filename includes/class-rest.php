@@ -117,6 +117,22 @@ class REST {
 
 		register_rest_route(
 			self::NS,
+			'/clean-old',
+			array(
+				'methods'             => \WP_REST_Server::CREATABLE,
+				'permission_callback' => array( $this, 'can' ),
+				'callback'            => array( $this, 'clean_old' ),
+				'args'                => array(
+					'path' => array(
+						'type'    => 'string',
+						'default' => '',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NS,
 			'/activity',
 			array_merge(
 				$args,
@@ -183,6 +199,17 @@ class REST {
 	public function cache_dir( $request ) {
 		$force = (bool) $request->get_param( 'force' );
 		return rest_ensure_response( ( new Collector() )->get_cache_directory( $force ) );
+	}
+
+	/**
+	 * POST /clean-old — delete `_old` regeneration copies under a path.
+	 *
+	 * @param \WP_REST_Request $request Request.
+	 * @return \WP_REST_Response
+	 */
+	public function clean_old( $request ) {
+		$path = (string) $request->get_param( 'path' );
+		return rest_ensure_response( ( new Collector() )->clean_old_files( $path ) );
 	}
 
 	/**

@@ -17,6 +17,7 @@ It reuses W3TC's own measurement code rather than reinventing it, and is deliber
     - **`_old` on disk** — total bytes those regeneration copies occupy.
 
     Each level shows a summary line — pages / live / expired / orphaned / size / `_old` bytes / **`expires after` (the actual `pgcache.lifetime`)** — so you can see at a glance how much of the cache is genuinely live versus debris, and why "live" is (or isn't) a rolling window.
+  - **Clean up `_old` files:** when a level holds `_old` regeneration copies, a button removes them (scoped to the current path — at the root it clears the whole page cache). It only ever deletes files ending in `_old` — live primaries, gzip variants and `.htaccess` are never touched — and prunes directories those deletions leave empty. `manage_options` only, with a confirm; the operation is time-bounded and reports files removed + bytes freed. Disable entirely with the `w3tcci_allow_cleanup` filter.
   - **Engine requirement:** the explorer needs **Disk: Enhanced** specifically. On **Disk: Basic** (hashed filenames) or **Redis/Memcached** (hashed keys) URLs can't be reconstructed, so it shows a clear explanation instead — the rest of the dashboard still works on any engine.
 - **Memory backends** — live Redis / Memcached / APCu stats (memory used, hit rate, gets/hits) for whichever backend W3TC is configured to use.
 - **Recent flushes** — a capped feed of cache flush/purge events captured from W3TC's public flush hooks.
@@ -52,6 +53,8 @@ It deliberately **avoids** W3TC's history/hit-rate counters (`w3tc_stats_history
 | `w3tcci_pages_file_cap` | `5000` | Max cache files scanned when building the flat cached-pages list. |
 | `w3tcci_tree_file_budget` | `20000` | Max files scanned per explorer level (shared across that level's folder rollups). |
 | `w3tcci_tree_max_folders` | `500` | Max folders returned per explorer level (largest-first). |
+| `w3tcci_allow_cleanup` | `true` | Master switch for the "Clean up `_old` files" action. |
+| `w3tcci_cleanup_timeout` | `20` | Max seconds a single cleanup pass runs before returning `truncated`. |
 | `w3tcci_activity_log_enabled` | `true` | Turn the flush feed on/off. |
 
 ## REST API
@@ -63,6 +66,7 @@ All routes are read-only and require `manage_options`.
 - `GET /wp-json/w3tc-cache-insights/v1/cache-dir` (whole cache folder, per sub-dir)
 - `GET /wp-json/w3tc-cache-insights/v1/tree?path=charter-yachts` (explorer; one level)
 - `GET /wp-json/w3tc-cache-insights/v1/pages?limit=200` (flat list alternative)
+- `POST /wp-json/w3tc-cache-insights/v1/clean-old` (delete `_old` files under `path`)
 - `GET /wp-json/w3tc-cache-insights/v1/activity`
 - `GET /wp-json/w3tc-cache-insights/v1/purge-log`
 

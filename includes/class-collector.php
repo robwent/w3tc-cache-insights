@@ -851,6 +851,154 @@ class Collector {
 	}
 
 	/**
+	 * Delete `_old` regeneration copies under a path (default: the whole page
+	 * cache). Live primaries, gzip variants and `.htaccess` are never touched —
+	 * only files whose name ends in `_old`. Empty directories left behind
+	 * (orphans that held nothing but `_old` files) are removed too.
+	 *
+	 * Bounded by a wall-clock timeout; if it can't finish it returns
+	 * `truncated = true` so the caller can run it again.
+	 *
+	 * @param string $rel Path relative to the page_enhanced root ('' = all).
+	 * @return array
+	 */
+	public function clean_old_files( $rel = '' ) {
+		$engine = (string) w3tc_config()->get_string( 'pgcache.engine' );
+
+		$result = array(
+			'ok'                => false,
+			'reason'            => '',
+			'deleted'           => 0,
+			'bytes_freed'       => 0,
+			'bytes_freed_human' => size_format( 0 ),
+			'dirs_removed'      => 0,
+			'truncated'         => false,
+		);
+
+		if ( ! apply_filters( 'w3tcci_allow_cleanup', true ) ) {
+			$result['reason'] = __( 'Cleanup is disabled on this site.', 'w3tc-cache-insights' );
+			return $result;
+		}
+		if ( ! $this->is_enhanced_engine( $engine ) ) {
+			$result['reason'] = $this->enhanced_only_reason( $engine );
+			return $result;
+		}
+
+		$root = $this->cache_dir( 'page_enhanced' );
+		$rel  = $this->safe_rel( $rel );
+		$base = '' === $rel ? $root : $root . DIRECTORY_SEPARATOR . str_replace( '/', DIRECTORY_SEPARATOR, $rel );
+
+		if ( ! is_dir( $base ) ) {
+			$result['reason'] = __( 'Path not found in cache.', 'w3tc-cache-insights' );
+			return $result;
+		}
+
+		$deadline = time() + (int) apply_filters( 'w3tcci_cleanup_timeout', 20 );
+		$stats    = array(
+			'deleted'      => 0,
+			'bytes_freed'  => 0,
+			'dirs_removed' => 0,
+			'truncated'    => false,
+		);
+
+		// The top directory itself is never removed, only its _old contents.
+		$this->delete_old_recursive( $base, $deadline, $stats, true );
+
+		// Freed space changes the measured sizes — drop the cached readings.
+		$this->bust_cache();
+		delete_transient( 'w3tcci_cachedir' );
+
+		$result['ok']                = true;
+		$result['deleted']           = $stats['deleted'];
+		$result['bytes_freed']       = $stats['bytes_freed'];
+		$result['bytes_freed_human'] = size_format( $stats['bytes_freed'], 2 );
+		$result['dirs_removed']      = $stats['dirs_removed'];
+		$result['truncated']         = $stats['truncated'];
+
+		return $result;
+	}
+
+	/**
+	 * Recursively delete `_old` files and prune directories they leave empty.
+	 *
+	 * @param string $dir      Directory to process.
+	 * @param int    $deadline Unix timestamp deadline.
+	 * @param array  $stats    Accumulator, by reference.
+	 * @param bool   $is_top   True for the initial call (its dir is never rmdir'd).
+	 * @return void
+	 */
+	private function delete_old_recursive( $dir, $deadline, &$stats, $is_top = false ) {
+		if ( $stats['truncated'] ) {
+			return;
+		}
+
+		$dh = @opendir( $dir ); // phpcs:ignore WordPress.PHP.NoSilentErrors.Discouraged
+		if ( ! $dh ) {
+			return;
+		}
+
+		$entry = readdir( $dh );
+		while ( false !== $entry ) {
+			if ( '.' === $entry || '..' === $entry ) {
+				$entry = readdir( $dh );
+				continue;
+			}
+
+			$full = $dir . DIRECTORY_SEPARATOR . $entry;
+
+			if ( is_dir( $full ) ) {
+				$this->delete_old_recursive( $full, $deadline, $stats );
+			} elseif ( '_old' === substr( $entry, -4 ) ) {
+				$size = (int) @filesize( $full ); // phpcs:ignore WordPress.PHP.NoSilentErrors.Discouraged
+				if ( @unlink( $full ) ) { // phpcs:ignore WordPress.PHP.NoSilentErrors.Discouraged
+					++$stats['deleted'];
+					$stats['bytes_freed'] += $size;
+				}
+				if ( 0 === $stats['deleted'] % 500 && time() > $deadline ) {
+					$stats['truncated'] = true;
+					break;
+				}
+			}
+
+			$entry = readdir( $dh );
+		}
+
+		closedir( $dh );
+
+		// Prune a directory that our deletions left empty (an orphan that held
+		// only `_old` files). Never prune the operation's starting directory.
+		if ( ! $is_top && ! $stats['truncated'] && $this->is_dir_empty( $dir ) ) {
+			if ( @rmdir( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilentErrors.Discouraged
+				++$stats['dirs_removed'];
+			}
+		}
+	}
+
+	/**
+	 * Whether a directory contains no entries (ignoring . and ..).
+	 *
+	 * @param string $dir Directory.
+	 * @return bool
+	 */
+	private function is_dir_empty( $dir ) {
+		$dh = @opendir( $dir ); // phpcs:ignore WordPress.PHP.NoSilentErrors.Discouraged
+		if ( ! $dh ) {
+			return false;
+		}
+		$empty = true;
+		$entry = readdir( $dh );
+		while ( false !== $entry ) {
+			if ( '.' !== $entry && '..' !== $entry ) {
+				$empty = false;
+				break;
+			}
+			$entry = readdir( $dh );
+		}
+		closedir( $dh );
+		return $empty;
+	}
+
+	/**
 	 * Live stats for whichever memory backends (Redis / Memcached / APCu) W3TC
 	 * is configured to use, via its own source-discovery filter. Returns an
 	 * empty array on file-only installs. No debug logging required.

@@ -132,6 +132,10 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.w3tcci-tree-actions {
+	margin: -4px 0 14px;
+}
+
 .w3tcci-tree .w3tcci-folder {
 	text-decoration: none;
 	font-weight: 600;

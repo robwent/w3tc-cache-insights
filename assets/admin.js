@@ -245,6 +245,42 @@
 				parts.push( __( 'expires after', 'w3tc-cache-insights' ) + ' ' + humanizeDuration( data.lifetime ) );
 			}
 			container.appendChild( el( 'p', { class: 'w3tcci-tree-summary', text: parts.join( '  ·  ' ) } ) );
+
+			// Offer cleanup when there are _old files to remove here.
+			if ( s.stale_bytes > 0 ) {
+				var where = data.path ? ( ' / ' + data.path ) : '';
+				var btn = el( 'button', { class: 'button', type: 'button' }, [
+					document.createTextNode( __( 'Clean up _old files', 'w3tc-cache-insights' ) + ' (' + s.stale_bytes_human + ')' ),
+				] );
+				btn.addEventListener( 'click', function () {
+					var msg = __( 'Delete all _old regeneration copies under', 'w3tc-cache-insights' ) +
+						( where || ' / ' ) + '?\n\n' +
+						__( 'Live cached pages are not touched. W3TC regenerates as needed.', 'w3tc-cache-insights' );
+					if ( ! window.confirm( msg ) ) {
+						return;
+					}
+					btn.disabled = true;
+					btn.textContent = __( 'Cleaning…', 'w3tc-cache-insights' );
+					apiFetch( { path: ns + '/clean-old', method: 'POST', data: { path: data.path || '' } } ).then( function ( r ) {
+						if ( ! r.ok ) {
+							window.alert( r.reason || __( 'Cleanup failed.', 'w3tc-cache-insights' ) );
+							btn.disabled = false;
+							return;
+						}
+						var done = r.deleted.toLocaleString() + ' ' + __( 'files removed', 'w3tc-cache-insights' ) +
+							' · ' + r.bytes_freed_human + ' ' + __( 'freed', 'w3tc-cache-insights' );
+						if ( r.truncated ) {
+							done += ' · ' + __( '(hit time limit — run again to finish)', 'w3tc-cache-insights' );
+						}
+						window.alert( done );
+						nav( data.path || '' );
+					} ).catch( function () {
+						window.alert( __( 'Cleanup request failed.', 'w3tc-cache-insights' ) );
+						btn.disabled = false;
+					} );
+				} );
+				container.appendChild( el( 'p', { class: 'w3tcci-tree-actions' }, [ btn ] ) );
+			}
 		}
 
 		// Folders.
