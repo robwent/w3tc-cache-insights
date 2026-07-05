@@ -1,6 +1,6 @@
 # W3TC Cache Insights
 
-A lightweight, **read-only** dashboard for [W3 Total Cache](https://wordpress.org/plugins/w3-total-cache/) that answers a simple question: *what is actually being cached right now?*
+A lightweight dashboard for [W3 Total Cache](https://wordpress.org/plugins/w3-total-cache/) that answers a simple question: *what is actually being cached right now?* It's an inspection tool at heart, with one safe maintenance action (clearing leftover `_old` files).
 
 It reuses W3TC's own measurement code rather than reinventing it, and is deliberately built to add **zero overhead to normal page loads** — everything is computed on demand from an admin screen and cached briefly.
 
@@ -59,7 +59,7 @@ It deliberately **avoids** W3TC's history/hit-rate counters (`w3tc_stats_history
 
 ## REST API
 
-All routes are read-only and require `manage_options`.
+All routes require `manage_options`. Every route is read-only except `POST /clean-old`, which deletes `_old` files.
 
 - `GET /wp-json/w3tc-cache-insights/v1/overview`
 - `GET /wp-json/w3tc-cache-insights/v1/snapshot?force=true`

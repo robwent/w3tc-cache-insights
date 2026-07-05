@@ -10,7 +10,8 @@ namespace W3TCCI;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Exposes read-only cache state under /w3tc-cache-insights/v1/.
+ * Exposes cache state under /w3tc-cache-insights/v1/ (read-only, except the
+ * clean-old maintenance action).
  */
 class REST {
 
