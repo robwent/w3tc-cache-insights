@@ -65,7 +65,7 @@ All routes are read-only and require `manage_options`.
 
 - WordPress 5.6+
 - PHP 7.2+
-- W3 Total Cache (tested against 2.9.x)
+- W3 Total Cache (tested against 2.10.x, the current release, on production)
 
 ## License
 
