@@ -41,9 +41,18 @@ require_once W3TCCI_DIR . 'includes/class-plugin.php';
 /**
  * Boot the plugin once all plugins are loaded, so we can reliably detect W3TC.
  *
+ * Guarded against a half-finished deploy: when the plugin is updated by copying
+ * files individually, there's a brief window where this main file is already
+ * the new version but an include is still mid-copy (0 bytes / truncated), so the
+ * class isn't defined yet. Rather than fatal, we skip this request — the next
+ * one (once the copy + any OPcache refresh completes) boots normally.
+ *
  * @return void
  */
 function w3tcci_bootstrap() {
+	if ( ! class_exists( '\W3TCCI\Plugin' ) ) {
+		return;
+	}
 	\W3TCCI\Plugin::instance()->init();
 }
 add_action( 'plugins_loaded', 'w3tcci_bootstrap', 20 );
