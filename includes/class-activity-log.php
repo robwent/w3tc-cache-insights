@@ -24,12 +24,24 @@ class Activity_Log {
 	const OPTION      = 'w3tcci_activity';
 	const MAX_ENTRIES = 50;
 
+	const COUNTS_OPTION = 'w3tcci_activity_counts';
+	const COUNTS_DAYS   = 14;
+
 	/**
 	 * Events collected during the current request.
 	 *
 	 * @var array[]
 	 */
 	private $buffer = array();
+
+	/**
+	 * Per-day, per-hook tallies collected during the current request. The feed
+	 * above is a capped ring buffer, so on busy sites it only covers the last
+	 * few minutes — these counters are what let you judge flush VOLUME.
+	 *
+	 * @var array<string,array<string,int>>
+	 */
+	private $count_buffer = array();
 
 	/**
 	 * Whether we've already scheduled the shutdown flush.
@@ -91,6 +103,12 @@ class Activity_Log {
 			'detail'  => $this->describe( $hook, $args ),
 			'user_id' => get_current_user_id(),
 		);
+
+		$day = wp_date( 'Y-m-d' );
+		if ( ! isset( $this->count_buffer[ $day ][ $hook ] ) ) {
+			$this->count_buffer[ $day ][ $hook ] = 0;
+		}
+		++$this->count_buffer[ $day ][ $hook ];
 
 		// Also bust the snapshot cache so the next dashboard view is fresh.
 		( new Collector() )->bust_cache();
@@ -172,6 +190,39 @@ class Activity_Log {
 		update_option( self::OPTION, $stored, false );
 
 		$this->buffer = array();
+
+		$this->persist_counts();
+	}
+
+	/**
+	 * Merge buffered tallies into the stored daily counters, pruned to the
+	 * last COUNTS_DAYS days (single DB write, non-autoloaded option).
+	 *
+	 * @return void
+	 */
+	private function persist_counts() {
+		if ( empty( $this->count_buffer ) ) {
+			return;
+		}
+
+		$counts = get_option( self::COUNTS_OPTION, array() );
+		if ( ! is_array( $counts ) ) {
+			$counts = array();
+		}
+
+		foreach ( $this->count_buffer as $day => $hooks ) {
+			foreach ( $hooks as $hook => $n ) {
+				$counts[ $day ][ $hook ] = ( isset( $counts[ $day ][ $hook ] ) ? $counts[ $day ][ $hook ] : 0 ) + $n;
+			}
+		}
+
+		// Prune to the newest COUNTS_DAYS days (keys are Y-m-d, so they sort).
+		krsort( $counts );
+		$counts = array_slice( $counts, 0, self::COUNTS_DAYS, true );
+
+		update_option( self::COUNTS_OPTION, $counts, false );
+
+		$this->count_buffer = array();
 	}
 
 	/**
@@ -182,5 +233,19 @@ class Activity_Log {
 	public static function get_entries() {
 		$stored = get_option( self::OPTION, array() );
 		return is_array( $stored ) ? $stored : array();
+	}
+
+	/**
+	 * Read the stored daily counters, newest day first.
+	 *
+	 * @return array<string,array<string,int>>
+	 */
+	public static function get_counts() {
+		$counts = get_option( self::COUNTS_OPTION, array() );
+		if ( ! is_array( $counts ) ) {
+			return array();
+		}
+		krsort( $counts );
+		return $counts;
 	}
 }

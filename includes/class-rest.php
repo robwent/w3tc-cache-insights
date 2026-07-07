@@ -230,7 +230,12 @@ class REST {
 	 * @return \WP_REST_Response
 	 */
 	public function activity() {
-		return rest_ensure_response( array( 'entries' => Activity_Log::get_entries() ) );
+		return rest_ensure_response(
+			array(
+				'entries' => Activity_Log::get_entries(),
+				'counts'  => Activity_Log::get_counts(),
+			)
+		);
 	}
 
 	/**

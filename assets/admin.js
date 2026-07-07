@@ -143,9 +143,55 @@
 		return wrap;
 	}
 
-	function renderActivity( entries ) {
+	var HOOK_LABELS = {
+		w3tc_flush_all: __( 'Flush all', 'w3tc-cache-insights' ),
+		w3tc_flush_post: __( 'Flush post', 'w3tc-cache-insights' ),
+		w3tc_flush_posts: __( 'Flush all posts', 'w3tc-cache-insights' ),
+		w3tc_flush_url: __( 'Flush URL', 'w3tc-cache-insights' ),
+		w3tc_flush_group: __( 'Flush group', 'w3tc-cache-insights' ),
+		w3tc_flush_dbcache: __( 'DB cache', 'w3tc-cache-insights' ),
+		w3tc_flush_objectcache: __( 'Object cache', 'w3tc-cache-insights' ),
+		w3tc_flush_minify: __( 'Minify', 'w3tc-cache-insights' ),
+	};
+
+	// Daily totals per flush type. The feed below is capped, so on busy sites
+	// it only covers the last few minutes — this is where volume shows up.
+	function renderActivityCounts( counts ) {
+		var days = Object.keys( counts || {} );
+		if ( ! days.length ) {
+			return null;
+		}
+		days.sort().reverse();
+
+		var table = el( 'table', { class: 'widefat striped' } );
+		table.appendChild( el( 'thead', {}, [ el( 'tr', {}, [
+			el( 'th', { text: __( 'Day', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Flushes', 'w3tc-cache-insights' ) } ),
+		] ) ] ) );
+		var tbody = el( 'tbody' );
+		days.forEach( function ( day ) {
+			var parts = Object.keys( counts[ day ] ).map( function ( hook ) {
+				return ( HOOK_LABELS[ hook ] || hook ) + ' × ' + counts[ day ][ hook ].toLocaleString();
+			} );
+			tbody.appendChild( el( 'tr', {}, [
+				el( 'td', { text: day } ),
+				el( 'td', { text: parts.join( ', ' ) } ),
+			] ) );
+		} );
+		table.appendChild( tbody );
+		return table;
+	}
+
+	function renderActivity( activity ) {
+		var entries = activity.entries;
+		var wrap = el( 'div' );
+		var countsTable = renderActivityCounts( activity.counts );
+		if ( countsTable ) {
+			wrap.appendChild( countsTable );
+		}
 		if ( ! entries || ! entries.length ) {
-			return el( 'p', { class: 'description', text: __( 'No flushes recorded yet.', 'w3tc-cache-insights' ) } );
+			wrap.appendChild( el( 'p', { class: 'description', text: __( 'No flushes recorded yet.', 'w3tc-cache-insights' ) } ) );
+			return wrap;
 		}
 		var list = el( 'ul', { class: 'w3tcci-feed' } );
 		entries.forEach( function ( e ) {
@@ -156,7 +202,8 @@
 				el( 'span', { class: 'w3tcci-feed-what', text: text } ),
 			] ) );
 		} );
-		return list;
+		wrap.appendChild( list );
+		return wrap;
 	}
 
 	function renderPurgeLog( modules ) {
@@ -429,7 +476,7 @@
 
 			app.appendChild( card( __( 'Cache modules', 'w3tc-cache-insights' ), renderModules( snapshot ) ) );
 			app.appendChild( card( __( 'Memory backends', 'w3tc-cache-insights' ), renderBackends( snapshot.backends ) ) );
-			app.appendChild( card( __( 'Recent flushes', 'w3tc-cache-insights' ), renderActivity( activity.entries ) ) );
+			app.appendChild( card( __( 'Recent flushes', 'w3tc-cache-insights' ), renderActivity( activity ) ) );
 			app.appendChild( card( __( 'Purge log', 'w3tc-cache-insights' ), renderPurgeLog( purge.modules ) ) );
 
 			// Cache directory overview — everything under wp-content/cache,
