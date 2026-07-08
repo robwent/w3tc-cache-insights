@@ -100,6 +100,62 @@
 	text-transform: capitalize;
 }
 
+.w3tcci-purge-list {
+	max-height: 420px;
+	overflow-y: auto;
+}
+
+.w3tcci-purge-entry {
+	padding: 3px 0;
+	border-bottom: 1px solid #f0f0f1;
+	font-size: 13px;
+}
+
+.w3tcci-purge-entry:last-child {
+	border-bottom: 0;
+}
+
+.w3tcci-purge-entry.is-plain,
+.w3tcci-purge-entry summary {
+	display: flex;
+	gap: 12px;
+	min-width: 0;
+}
+
+.w3tcci-purge-entry summary {
+	cursor: pointer;
+	list-style-position: outside;
+}
+
+.w3tcci-purge-entry .w3tcci-feed-what {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.w3tcci-purge-detail {
+	padding: 6px 0 8px 24px;
+}
+
+.w3tcci-purge-urls {
+	font-family: Consolas, Monaco, monospace;
+	font-size: 12px;
+	white-space: pre-wrap;
+	word-break: break-all;
+	margin: 0 0 6px;
+}
+
+.w3tcci-purge-bt {
+	margin: 0;
+	padding: 8px;
+	background: #f6f7f7;
+	border-radius: 4px;
+	font-size: 11px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+
 .w3tcci-loading {
 	color: #646970;
 }

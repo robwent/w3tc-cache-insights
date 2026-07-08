@@ -216,12 +216,32 @@
 			} else if ( ! mod.entries.length ) {
 				body = el( 'p', { class: 'description', text: __( 'No entries.', 'w3tc-cache-insights' ) } );
 			} else {
-				body = el( 'ul', { class: 'w3tcci-feed' } );
+				body = el( 'div', { class: 'w3tcci-purge-list' } );
 				mod.entries.forEach( function ( entry ) {
-					body.appendChild( el( 'li', {}, [
+					var urls = entry.urls || [];
+					var frames = entry.backtrace || [];
+					var label = ( entry.operation || entry.message || '' ) +
+						( entry.username ? ' · ' + entry.username : '' ) +
+						( entry.uri ? ' · ' + entry.uri : ( urls.length ? ' · ' + urls[ 0 ] : '' ) );
+					var summaryBits = [
 						el( 'span', { class: 'w3tcci-feed-when', text: entry.date } ),
-						el( 'span', { class: 'w3tcci-feed-what', text: entry.message + ( entry.username ? ' (' + entry.username + ')' : '' ) } ),
-					] ) );
+						el( 'span', { class: 'w3tcci-feed-what', text: label } ),
+					];
+					if ( ! urls.length && ! frames.length ) {
+						body.appendChild( el( 'div', { class: 'w3tcci-purge-entry is-plain' }, summaryBits ) );
+						return;
+					}
+					var details = el( 'details', { class: 'w3tcci-purge-entry' } );
+					details.appendChild( el( 'summary', {}, summaryBits ) );
+					var inner = el( 'div', { class: 'w3tcci-purge-detail' } );
+					if ( urls.length ) {
+						inner.appendChild( el( 'div', { class: 'w3tcci-purge-urls', text: urls.join( '\n' ) } ) );
+					}
+					if ( frames.length ) {
+						inner.appendChild( el( 'pre', { class: 'w3tcci-purge-bt', text: frames.join( '\n' ) } ) );
+					}
+					details.appendChild( inner );
+					body.appendChild( details );
 				} );
 			}
 			wrap.appendChild( el( 'div', { class: 'w3tcci-purge-mod' }, [
@@ -477,7 +497,6 @@
 			app.appendChild( card( __( 'Cache modules', 'w3tc-cache-insights' ), renderModules( snapshot ) ) );
 			app.appendChild( card( __( 'Memory backends', 'w3tc-cache-insights' ), renderBackends( snapshot.backends ) ) );
 			app.appendChild( card( __( 'Recent flushes', 'w3tc-cache-insights' ), renderActivity( activity ) ) );
-			app.appendChild( card( __( 'Purge log', 'w3tc-cache-insights' ), renderPurgeLog( purge.modules ) ) );
 
 			// Cache directory overview — everything under wp-content/cache,
 			// including housekeeping dirs. Lazy so it never blocks the paint.
@@ -494,6 +513,9 @@
 			// reads just one level, so it scales to large caches.
 			var treeBody = el( 'div', {}, [ el( 'p', { class: 'w3tcci-loading', text: __( 'Loading…', 'w3tc-cache-insights' ) } ) ] );
 			app.appendChild( card( __( 'Page cache explorer', 'w3tc-cache-insights' ), treeBody ) );
+
+			// Purge log last — entries are collapsed but there can be many.
+			app.appendChild( card( __( 'Purge log', 'w3tc-cache-insights' ), renderPurgeLog( purge.modules ) ) );
 
 			function navTree( path ) {
 				treeBody.innerHTML = '';
