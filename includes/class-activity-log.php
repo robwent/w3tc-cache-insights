@@ -121,8 +121,8 @@ class Activity_Log {
 
 	/**
 	 * Build a human-readable detail for an event. For post flushes we resolve
-	 * the post title (falling back to the ID) so the feed reads "Some Yacht
-	 * (#399753, charter_yacht)" rather than a bare number.
+	 * the post title (falling back to the ID) so the feed reads "Some Post
+	 * (#399753, product)" rather than a bare number.
 	 *
 	 * Resolved at record time — the post still exists during the flush — so the
 	 * stored feed needs no further lookups when displayed.

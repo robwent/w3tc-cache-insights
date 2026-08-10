@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       W3TC Cache Insights
  * Plugin URI:        https://github.com/robwent/w3tc-cache-insights
- * Description:        A lightweight dashboard that shows what W3 Total Cache is actually caching — sizes, entry counts, backend stats, recent purges and a live flush feed — plus a safe cleanup for leftover _old files. Reuses W3TC's own measurement code; no debug logging or Pro licence required.
- * Version:           0.2.1
+ * Description:        A lightweight dashboard that shows what W3 Total Cache is actually caching — sizes, entry counts, backend stats, recent purges and a live flush feed — plus a safe cleanup for leftover _old files and an opt-in origin cache primer that keeps the page cache warm after purges. Reuses W3TC's own measurement code; no debug logging or Pro licence required.
+ * Version:           0.3.0
  * Requires at least:  5.6
  * Requires PHP:       7.2
  * Author:            Robert Went
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'W3TCCI_VERSION', '0.2.1' );
+define( 'W3TCCI_VERSION', '0.3.0' );
 define( 'W3TCCI_FILE', __FILE__ );
 define( 'W3TCCI_DIR', plugin_dir_path( __FILE__ ) );
 define( 'W3TCCI_URL', plugin_dir_url( __FILE__ ) );
@@ -30,13 +30,36 @@ define( 'W3TCCI_URL', plugin_dir_url( __FILE__ ) );
  */
 define( 'W3TCCI_MIN_W3TC_VERSION', '2.5.0' );
 
+require_once W3TCCI_DIR . 'includes/class-cache-map.php';
 require_once W3TCCI_DIR . 'includes/class-collector.php';
 require_once W3TCCI_DIR . 'includes/class-purge-log.php';
 require_once W3TCCI_DIR . 'includes/class-activity-log.php';
+require_once W3TCCI_DIR . 'includes/class-primer-settings.php';
+require_once W3TCCI_DIR . 'includes/class-primer-store.php';
+require_once W3TCCI_DIR . 'includes/class-sitemap-reader.php';
+require_once W3TCCI_DIR . 'includes/class-requester.php';
+require_once W3TCCI_DIR . 'includes/class-primer.php';
 require_once W3TCCI_DIR . 'includes/class-rest.php';
 require_once W3TCCI_DIR . 'includes/class-admin.php';
 require_once W3TCCI_DIR . 'includes/class-dashboard-widget.php';
 require_once W3TCCI_DIR . 'includes/class-plugin.php';
+
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	require_once W3TCCI_DIR . 'includes/class-cli.php';
+}
+
+/**
+ * Create the primer's inventory table on activation (also ensured lazily
+ * from the primer's own entry points, for updates without reactivation).
+ */
+register_activation_hook(
+	__FILE__,
+	static function () {
+		if ( class_exists( '\W3TCCI\Primer_Store' ) ) {
+			\W3TCCI\Primer_Store::ensure_schema();
+		}
+	}
+);
 
 /**
  * Boot the plugin once all plugins are loaded, so we can reliably detect W3TC.

@@ -1,6 +1,6 @@
 # W3TC Cache Insights
 
-A lightweight dashboard for [W3 Total Cache](https://wordpress.org/plugins/w3-total-cache/) that answers a simple question: *what is actually being cached right now?* It's an inspection tool at heart, with one safe maintenance action (clearing leftover `_old` files).
+A lightweight dashboard for [W3 Total Cache](https://wordpress.org/plugins/w3-total-cache/) that answers a simple question: *what is actually being cached right now?* It's an inspection tool at heart, with one safe maintenance action (clearing leftover `_old` files) and, since 0.3.0, an **opt-in cache primer** that keeps the origin page cache warm (off by default — a fresh install still only observes).
 
 It reuses W3TC's own measurement code rather than reinventing it, and is deliberately built to add **zero overhead to normal page loads** — everything is computed on demand from an admin screen and cached briefly.
 
@@ -10,7 +10,7 @@ It reuses W3TC's own measurement code rather than reinventing it, and is deliber
 
 - **Cache modules** — page, database, object and minify cache: whether each is on, which engine it uses (Disk, Redis, Memcached, APCu…), and for disk engines the on-disk **size** and **entry count**.
 - **Cache directory** — every sub-folder of `wp-content/cache` sized, including the housekeeping dirs the per-module view doesn't cover (`tmp`, `log`, `config`, `fragment`). Engine-agnostic; answers "what's actually in the cache folder".
-- **Page cache explorer** — because the disk (Enhanced) page cache mirrors your URL structure on disk, it's browsable as a folder tree. Each folder shows a **recursive rollup** — how many distinct pages are cached beneath it, their total size, and a live / expired / stale-copy breakdown — so a folder like `charter-yachts` tells you how many of that post type are currently cached. Navigation is lazy (one directory level per request) and bounded by a shared file budget, so it scales to very large caches. Individual pages show reconstructed URLs with variant badges (ssl / gzip / mobile). (Memory engines hash their keys, so this is disk-only.)
+- **Page cache explorer** — because the disk (Enhanced) page cache mirrors your URL structure on disk, it's browsable as a folder tree. Each folder shows a **recursive rollup** — how many distinct pages are cached beneath it, their total size, and a live / expired / stale-copy breakdown — so a folder like `products` tells you how many of that post type are currently cached. Navigation is lazy (one directory level per request) and bounded by a shared file budget, so it scales to very large caches. Individual pages show reconstructed URLs with variant badges (ssl / gzip / mobile). (Memory engines hash their keys, so this is disk-only.)
   - **Stale awareness:** a raw file count includes entries W3TC has invalidated but not yet garbage-collected. The explorer breaks these out:
     - **expired** — a live page older than `pgcache.lifetime` (still on disk, pending GC);
     - **orphaned** — a directory whose live primary is gone, leaving only `*_old` regeneration copies (dead weight from a purge/expiry);
@@ -22,6 +22,33 @@ It reuses W3TC's own measurement code rather than reinventing it, and is deliber
 - **Memory backends** — live Redis / Memcached / APCu stats (memory used, hit rate, gets/hits) for whichever backend W3TC is configured to use.
 - **Recent flushes** — a capped feed of cache flush/purge events captured from W3TC's public flush hooks.
 - **Purge log** — recent per-module purge entries, when W3TC's purge logging is enabled.
+
+## Cache priming (opt-in, 0.3.0+)
+
+After any purge, every un-cached page costs its first visitor a full PHP render — and a bot walking the long tail can turn a cold cache into a load spike. The primer converges the origin **Disk: Enhanced** page cache back to warm, and keeps it there:
+
+- **The filesystem is the state.** Each run stat-checks the expected cache file for every sitemap URL (sub-second even at tens of thousands of URLs) — there is no state column to drift. Missing file = cold = crawl it.
+- **Nearly-expired pages are refreshed proactively** (unlink + immediately re-request, one page at a time) so W3TC's garbage collector never leaves a page cold for a whole cron interval. True gaps are always filled first.
+- **Load-aware:** backs off when the 1-minute load average crosses a ceiling (default 0.75 × cores), with a per-request delay and batch cap. A transport circuit breaker aborts the run if prime requests stop producing cache files.
+- **Two request modes:** `public` (plain request to the site URL — right for most sites) and `loopback` (curl `--resolve` to the origin itself with real SNI/Host — required where Cloudflare APO or a cache-everything rule serves HTML from the edge, since an edge HIT would silently skip the origin). The end-to-end self-test — request a page, then verify its cache file appeared — proves the transport, vhost routing and URL→path mapping in one click, and gates every run.
+- **Sitemap-driven inventory** (Yoast / core sitemap indexes, per-locale child sitemaps included), re-ingested periodically with a shrink guard so a partial sitemap response can't gut the inventory.
+
+Run it from a real system cron via WP-CLI (preferred — no FPM workers consumed):
+
+```
+* * * * * cd /path/to/site && wp cache-insights prime >/dev/null 2>&1
+```
+
+Every-minute is fine (an idle tick is a sub-second scan); sparser schedules work too. Hosts without CLI/cron access can switch the scheduler setting to a WP-Cron fallback (small batches, 20s time budget).
+
+```
+wp cache-insights status [--scan]   # inventory, live warm/cold counts, run history
+wp cache-insights sitemap           # re-ingest the sitemap, per-child breakdown
+wp cache-insights selftest [<url>]  # strict end-to-end pipeline proof
+wp cache-insights prime [--batch=<n>] [--time-budget=<s>] [--force] [--dry-run]
+```
+
+Notes: disable W3TC's built-in "cache preload" when priming is on (it re-requests warm pages blindly and doubles background volume). Priming requires Disk: Enhanced; the primer only ever requests your own site and tracks the primary variant a real cold visitor would trigger.
 
 ## How it stays light
 
@@ -64,11 +91,14 @@ All routes require `manage_options`. Every route is read-only except `POST /clea
 - `GET /wp-json/w3tc-cache-insights/v1/overview`
 - `GET /wp-json/w3tc-cache-insights/v1/snapshot?force=true`
 - `GET /wp-json/w3tc-cache-insights/v1/cache-dir` (whole cache folder, per sub-dir)
-- `GET /wp-json/w3tc-cache-insights/v1/tree?path=charter-yachts` (explorer; one level)
+- `GET /wp-json/w3tc-cache-insights/v1/tree?path=products` (explorer; one level)
 - `GET /wp-json/w3tc-cache-insights/v1/pages?limit=200` (flat list alternative)
 - `POST /wp-json/w3tc-cache-insights/v1/clean-old` (delete `_old` files under `path`)
 - `GET /wp-json/w3tc-cache-insights/v1/activity`
 - `GET /wp-json/w3tc-cache-insights/v1/purge-log`
+- `GET /wp-json/w3tc-cache-insights/v1/prime/status` (primer settings, counts, run history)
+- `POST /wp-json/w3tc-cache-insights/v1/prime/settings` (update primer settings)
+- `POST /wp-json/w3tc-cache-insights/v1/prime/test` (strict end-to-end self-test)
 
 ## Requirements
 

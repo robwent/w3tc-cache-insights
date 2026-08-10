@@ -85,9 +85,75 @@ class Plugin {
 		if ( is_admin() ) {
 			( new Admin() )->register();
 			( new Dashboard_Widget() )->register();
+
+			// Keep the WP-Cron fallback schedule in sync with settings.
+			// Admin-only so front-end loads never pay the option read.
+			add_action( 'admin_init', array( $this, 'reconcile_wpcron' ) );
 		}
 
 		( new REST() )->register();
+
+		if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( '\WP_CLI' ) ) {
+			\WP_CLI::add_command( 'cache-insights', '\W3TCCI\CLI' );
+		}
+
+		// WP-Cron fallback for hosts without CLI/system-cron access. The
+		// handler re-checks settings at fire time; registering it is free.
+		add_filter( 'cron_schedules', array( $this, 'cron_schedules' ) ); // phpcs:ignore WordPress.WP.CronInterval.CronSchedulesInterval
+		add_action( 'w3tcci_prime_tick', array( $this, 'wpcron_tick' ) );
+	}
+
+	/**
+	 * Add the fallback tick interval.
+	 *
+	 * @param array $schedules Cron schedules.
+	 * @return array
+	 */
+	public function cron_schedules( $schedules ) {
+		$schedules['w3tcci_5min'] = array(
+			'interval' => 5 * MINUTE_IN_SECONDS,
+			'display'  => __( 'Every 5 minutes (W3TC Cache Insights)', 'w3tc-cache-insights' ),
+		);
+		return $schedules;
+	}
+
+	/**
+	 * Schedule/unschedule the WP-Cron fallback to match settings. Also
+	 * called after settings saves via REST.
+	 *
+	 * @return void
+	 */
+	public function reconcile_wpcron() {
+		$settings  = Primer_Settings::all();
+		$wanted    = ! empty( $settings['enabled'] ) && 'wpcron' === $settings['scheduler'];
+		$scheduled = (bool) wp_next_scheduled( 'w3tcci_prime_tick' );
+
+		if ( $wanted && ! $scheduled ) {
+			wp_schedule_event( time() + MINUTE_IN_SECONDS, 'w3tcci_5min', 'w3tcci_prime_tick' );
+		} elseif ( ! $wanted && $scheduled ) {
+			wp_clear_scheduled_hook( 'w3tcci_prime_tick' );
+		}
+	}
+
+	/**
+	 * One WP-Cron priming tick: small batch, hard time budget — this runs
+	 * inside PHP-FPM alongside real traffic, so it must stay polite.
+	 *
+	 * @return void
+	 */
+	public function wpcron_tick() {
+		$settings = Primer_Settings::all();
+
+		if ( empty( $settings['enabled'] ) || 'wpcron' !== $settings['scheduler'] ) {
+			return;
+		}
+
+		( new Primer() )->run(
+			array(
+				'batch'       => min( 25, max( 1, (int) $settings['batch_size'] ) ),
+				'time_budget' => 20,
+			)
+		);
 	}
 
 	/**

@@ -241,6 +241,86 @@
 	color: #646970;
 }
 
+/* Cache priming */
+.w3tcci-prime-form {
+	margin: 12px 0 4px;
+}
+
+.w3tcci-prime-row {
+	display: grid;
+	grid-template-columns: 210px 1fr;
+	gap: 4px 16px;
+	padding: 7px 0;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.w3tcci-prime-row:last-child {
+	border-bottom: 0;
+}
+
+.w3tcci-prime-label {
+	font-weight: 600;
+	padding-top: 4px;
+}
+
+.w3tcci-prime-control .description {
+	margin: 4px 0 0;
+}
+
+.w3tcci-prime-actions {
+	margin: 12px 0 4px;
+}
+
+.w3tcci-prime-note {
+	margin-left: 8px;
+	color: #646970;
+}
+
+.w3tcci-prime-test {
+	margin: 8px 0;
+	padding: 10px 12px;
+	border-radius: 4px;
+	border-left: 4px solid;
+}
+
+.w3tcci-prime-test.is-ok {
+	background: #edfaef;
+	border-color: #1a7f37;
+}
+
+.w3tcci-prime-test.is-fail {
+	background: #fbeaea;
+	border-color: #b32d2e;
+}
+
+.w3tcci-prime-test pre {
+	margin: 6px 0 0;
+	font-size: 12px;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+
+.w3tcci-prime-failing {
+	margin: 0 0 12px;
+}
+
+.w3tcci-prime-failing > summary {
+	cursor: pointer;
+	font-weight: 600;
+	padding: 4px 0;
+}
+
+.w3tcci-prime-failing table {
+	margin-top: 6px;
+}
+
+.w3tcci-prime-failing td:first-child {
+	max-width: 420px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 /* Dashboard widget */
 .w3tcci-widget td {
 	vertical-align: top;

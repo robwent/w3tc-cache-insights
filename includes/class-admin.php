@@ -98,7 +98,7 @@ class Admin {
 				</button>
 			</h1>
 			<p class="description">
-				<?php esc_html_e( 'An overview of what W3 Total Cache is currently storing. Sizes are measured on demand and cached briefly to stay light. The explorer can also clear leftover _old regeneration copies.', 'w3tc-cache-insights' ); ?>
+				<?php esc_html_e( 'An overview of what W3 Total Cache is currently storing. Sizes are measured on demand and cached briefly to stay light. The explorer can also clear leftover _old regeneration copies, and the opt-in primer keeps the page cache warm.', 'w3tc-cache-insights' ); ?>
 			</p>
 
 			<div id="w3tcci-app" aria-live="polite">

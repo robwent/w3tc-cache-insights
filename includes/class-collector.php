@@ -1140,23 +1140,14 @@ class Collector {
 	}
 
 	/**
-	 * Resolve a W3TC cache sub-directory, preferring W3TC's own helper/constants
-	 * and falling back to the documented layout.
+	 * Resolve a W3TC cache sub-directory. Shared with the primer — the
+	 * actual resolution lives in Cache_Map so both sides agree on paths.
 	 *
 	 * @param string $section Section name.
 	 * @return string
 	 */
 	private function cache_dir( $section ) {
-		if ( 'page_enhanced' === $section && defined( 'W3TC_CACHE_PAGE_ENHANCED_DIR' ) ) {
-			return W3TC_CACHE_PAGE_ENHANCED_DIR;
-		}
-
-		if ( class_exists( '\W3TC\Util_Environment' ) && method_exists( '\W3TC\Util_Environment', 'cache_dir' ) ) {
-			return \W3TC\Util_Environment::cache_dir( $section );
-		}
-
-		$base = defined( 'W3TC_CACHE_DIR' ) ? W3TC_CACHE_DIR : WP_CONTENT_DIR . '/cache';
-		return $base . DIRECTORY_SEPARATOR . $section;
+		return Cache_Map::dir( $section );
 	}
 
 	/**

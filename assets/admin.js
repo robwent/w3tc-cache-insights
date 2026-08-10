@@ -465,6 +465,301 @@
 		return wrap;
 	}
 
+	/* ---------------------------------------------------------------- *
+	 * Cache priming panel
+	 * ---------------------------------------------------------------- */
+
+	function primeRow( labelText, control, hint ) {
+		var right = el( 'div', { class: 'w3tcci-prime-control' }, [ control ] );
+		if ( hint ) {
+			right.appendChild( el( 'p', { class: 'description', text: hint } ) );
+		}
+		return el( 'div', { class: 'w3tcci-prime-row' }, [
+			el( 'label', { class: 'w3tcci-prime-label', text: labelText, for: control.id || '' } ),
+			right,
+		] );
+	}
+
+	function input( id, type, value, attrs ) {
+		var merged = { id: id, type: type };
+		Object.keys( attrs || {} ).forEach( function ( k ) {
+			merged[ k ] = attrs[ k ];
+		} );
+		var node = el( 'input', merged );
+		if ( type === 'checkbox' ) {
+			node.checked = !! value;
+		} else {
+			node.value = value === null || value === undefined ? '' : String( value );
+		}
+		return node;
+	}
+
+	function select( id, value, options ) {
+		var node = el( 'select', { id: id } );
+		Object.keys( options ).forEach( function ( v ) {
+			var o = el( 'option', { value: v, text: options[ v ] } );
+			if ( v === value ) {
+				o.selected = true;
+			}
+			node.appendChild( o );
+		} );
+		return node;
+	}
+
+	function renderPrimeSummary( data ) {
+		var wrap = el( 'div' );
+		var parts = [
+			num( data.counts.in_sitemap ) + ' ' + __( 'URLs in inventory', 'w3tc-cache-insights' ),
+		];
+
+		if ( data.scan ) {
+			var failing = data.scan.failing || 0;
+			var total = data.scan.warm + data.scan.cold + failing;
+			var pct = total > 0 ? Math.round( ( data.scan.warm / total ) * 100 ) : 0;
+			// Never claim 100% while anything is unprimed — 9572/9617
+			// rounds to 100 but 45 pages are still cold.
+			if ( pct === 100 && data.scan.warm < total ) {
+				pct = 99;
+			}
+			parts.push( pct + '% ' + __( 'primed', 'w3tc-cache-insights' ) );
+			if ( data.scan.oldest_age ) {
+				parts.push( __( 'oldest cache', 'w3tc-cache-insights' ) + ' ' + humanizeDuration( data.scan.oldest_age ) );
+			}
+		}
+		parts.push( __( 'sitemap synced', 'w3tc-cache-insights' ) + ' ' +
+			( data.synced_at ? humanizeDuration( Math.floor( Date.now() / 1000 ) - data.synced_at ) + ' ' + __( 'ago', 'w3tc-cache-insights' ) : __( 'never', 'w3tc-cache-insights' ) ) );
+
+		var summary = el( 'p', { class: 'w3tcci-tree-summary' }, [ document.createTextNode( parts.join( '  ·  ' ) + '  ' ) ] );
+		if ( data.scan ) {
+			var failingPill = pill( __( 'failing', 'w3tc-cache-insights' ), data.scan.failing || 0, 'is-stale' );
+			if ( failingPill ) {
+				failingPill.title = __( 'Cold, but the last prime attempt failed (404/redirect, or the page is excluded from caching) — retried after the backoff window.', 'w3tc-cache-insights' );
+			}
+			[
+				pill( __( 'warm', 'w3tc-cache-insights' ), data.scan.warm, 'is-live' ),
+				pill( __( 'cold', 'w3tc-cache-insights' ), data.scan.cold, 'is-orphaned' ),
+				failingPill,
+				pill( __( 'due refresh', 'w3tc-cache-insights' ), data.scan.due_refresh, 'is-expired' ),
+			].forEach( function ( p ) {
+				if ( p ) {
+					summary.appendChild( p );
+				}
+			} );
+		}
+		wrap.appendChild( summary );
+
+		if ( data.counts.errored ) {
+			wrap.appendChild( el( 'p', { class: 'description', text:
+				num( data.counts.errored ) + ' ' + __( 'URLs errored on their last prime (see wp cache-insights status).', 'w3tc-cache-insights' ) } ) );
+		}
+
+		return wrap;
+	}
+
+	function renderPrimeRuns( runs ) {
+		if ( ! runs || ! runs.length ) {
+			return el( 'p', { class: 'description', text: __( 'No runs recorded yet.', 'w3tc-cache-insights' ) } );
+		}
+		var table = el( 'table', { class: 'widefat striped' } );
+		table.appendChild( el( 'thead', {}, [ el( 'tr', {}, [
+			el( 'th', { text: __( 'Run', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Primed', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Refreshed', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Errors', 'w3tc-cache-insights' ) } ),
+			el( 'th', { text: __( 'Outcome', 'w3tc-cache-insights' ) } ),
+		] ) ] ) );
+		var tbody = el( 'tbody' );
+		runs.slice( 0, 8 ).forEach( function ( r ) {
+			tbody.appendChild( el( 'tr', {}, [
+				el( 'td', { text: new Date( r.started_at * 1000 ).toLocaleString() } ),
+				el( 'td', { text: num( r.primed ) } ),
+				el( 'td', { text: num( r.refreshed ) } ),
+				el( 'td', { text: num( r.errors ) } ),
+				el( 'td', { text: r.aborted || __( 'completed', 'w3tc-cache-insights' ) } ),
+			] ) );
+		} );
+		table.appendChild( tbody );
+		return table;
+	}
+
+	function renderPriming( data, container, reload ) {
+		container.innerHTML = '';
+
+		if ( ! data.supported ) {
+			container.appendChild( el( 'p', { class: 'description', text: data.reason || __( 'Not available.', 'w3tc-cache-insights' ) } ) );
+			return;
+		}
+
+		var s = data.settings;
+
+		container.appendChild( renderPrimeSummary( data ) );
+
+		// Why-it's-failing table, collapsed by default.
+		if ( data.failing_urls && data.failing_urls.length ) {
+			var det = el( 'details', { class: 'w3tcci-prime-failing' } );
+			det.appendChild( el( 'summary', { text:
+				__( 'Failing URLs', 'w3tc-cache-insights' ) + ' (' + data.failing_urls.length +
+				( data.failing_urls.length >= 100 ? '+' : '' ) + ')' } ) );
+
+			var ftable = el( 'table', { class: 'widefat striped' } );
+			ftable.appendChild( el( 'thead', {}, [ el( 'tr', {}, [
+				el( 'th', { text: __( 'URL', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Status', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Why', 'w3tc-cache-insights' ) } ),
+				el( 'th', { text: __( 'Last attempt', 'w3tc-cache-insights' ) } ),
+			] ) ] ) );
+			var ftbody = el( 'tbody' );
+			data.failing_urls.forEach( function ( r ) {
+				var why = r.last_error || '';
+				if ( ! why ) {
+					if ( r.last_status === 404 || r.last_status === 410 ) {
+						why = __( 'Not found — removed content still listed in the sitemap.', 'w3tc-cache-insights' );
+					} else if ( r.last_status >= 300 && r.last_status < 400 ) {
+						why = __( 'Redirects — stale sitemap URL.', 'w3tc-cache-insights' );
+					} else if ( r.last_status >= 500 ) {
+						why = __( 'Server error while rendering.', 'w3tc-cache-insights' );
+					} else {
+						why = __( 'HTTP', 'w3tc-cache-insights' ) + ' ' + r.last_status;
+					}
+				}
+				ftbody.appendChild( el( 'tr', {}, [
+					el( 'td', {}, [ el( 'a', { href: r.url, target: '_blank', rel: 'noreferrer', text: r.url } ) ] ),
+					el( 'td', { text: r.last_status === null ? '—' : String( r.last_status ) } ),
+					el( 'td', { text: why } ),
+					el( 'td', { text: r.attempted_at ? new Date( r.attempted_at * 1000 ).toLocaleString() : '—' } ),
+				] ) );
+			} );
+			ftable.appendChild( ftbody );
+			det.appendChild( ftable );
+			container.appendChild( det );
+		}
+
+		// Settings form.
+		var enabled = input( 'w3tcci-p-enabled', 'checkbox', s.enabled );
+		var scheduler = select( 'w3tcci-p-scheduler', s.scheduler, {
+			system: __( 'System cron (WP-CLI) — preferred', 'w3tc-cache-insights' ),
+			wpcron: __( 'WP-Cron fallback (no CLI/cron access)', 'w3tc-cache-insights' ),
+		} );
+		var mode = select( 'w3tcci-p-mode', s.request_mode, {
+			public: __( 'Public — request the site URL (most sites)', 'w3tc-cache-insights' ),
+			loopback: __( 'Loopback — connect to the origin itself (Cloudflare APO / edge-cached HTML)', 'w3tc-cache-insights' ),
+		} );
+		var originIp = input( 'w3tcci-p-origin', 'text', s.origin_ip, { class: 'regular-text' } );
+		var verifyTls = input( 'w3tcci-p-tls', 'checkbox', s.verify_tls );
+		var maxLoad = input( 'w3tcci-p-load', 'number', s.max_load, { step: '0.1', class: 'small-text' } );
+		var batch = input( 'w3tcci-p-batch', 'number', s.batch_size, { min: '1', class: 'small-text' } );
+		var delay = input( 'w3tcci-p-delay', 'number', s.delay_ms, { min: '0', step: '50', class: 'small-text' } );
+		var threshold = input( 'w3tcci-p-threshold', 'number', s.refresh_threshold_pct, { min: '1', max: '100', class: 'small-text' } );
+		var retryHours = input( 'w3tcci-p-retry', 'number', s.retry_failed_hours, { min: '0', class: 'small-text' } );
+		var sitemap = input( 'w3tcci-p-sitemap', 'text', s.sitemap_url, { class: 'regular-text', placeholder: data.sitemap_url } );
+		var testUrl = input( 'w3tcci-p-testurl', 'text', s.self_test_url, { class: 'regular-text', placeholder: __( 'Home URL', 'w3tc-cache-insights' ) } );
+		var ua = input( 'w3tcci-p-ua', 'text', s.user_agent, { class: 'large-text' } );
+
+		var form = el( 'div', { class: 'w3tcci-prime-form' }, [
+			primeRow( __( 'Priming enabled', 'w3tc-cache-insights' ), enabled,
+				__( 'Off = this plugin only observes. On = the primer converges the page cache to warm on every scheduled run.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Scheduler', 'w3tc-cache-insights' ), scheduler,
+				__( 'System cron: add “* * * * * cd /path/to/site && wp cache-insights prime” on the server. WP-Cron: small batches with a 20s budget, runs on site traffic.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Request mode', 'w3tc-cache-insights' ), mode,
+				__( 'Use loopback when an edge (e.g. Cloudflare APO) caches HTML — a public request can be answered at the edge and never reach the origin.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Origin IP (loopback)', 'w3tc-cache-insights' ), originIp,
+				s.detected_ip && s.detected_ip !== s.origin_ip
+					? __( 'Detected server IP:', 'w3tc-cache-insights' ) + ' ' + s.detected_ip + ' — ' + __( 'try it if 127.0.0.1 fails the test.', 'w3tc-cache-insights' )
+					: __( '127.0.0.1 works on most single-server sites.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Verify TLS', 'w3tc-cache-insights' ), verifyTls,
+				__( 'Leave off for loopback (origin certs are rarely publicly trusted) and self-signed local sites.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Max server load', 'w3tc-cache-insights' ), maxLoad,
+				__( '1-minute load average ceiling. 0 = auto (0.75 × CPU cores', 'w3tc-cache-insights' ) + ( data.max_load ? ' = ' + data.max_load : '' ) + '). ' + __( 'Negative disables the check.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Batch size', 'w3tc-cache-insights' ), batch,
+				__( 'Max requests per run.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Delay between requests (ms)', 'w3tc-cache-insights' ), delay ),
+			primeRow( __( 'Refresh threshold (%)', 'w3tc-cache-insights' ), threshold,
+				__( 'Re-render a page when its cache age passes this share of the page cache lifetime', 'w3tc-cache-insights' ) +
+				( data.lifetime ? ' (' + humanizeDuration( data.lifetime ) + ')' : '' ) + '.' ),
+			primeRow( __( 'Failed-URL retry (hours)', 'w3tc-cache-insights' ), retryHours,
+				__( 'Cold URLs whose last attempt failed (404/redirect/uncacheable) are retried on this slow clock instead of every run. 0 = always retry.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Sitemap URL', 'w3tc-cache-insights' ), sitemap,
+				__( 'Leave empty to auto-detect.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Self-test URL', 'w3tc-cache-insights' ), testUrl ),
+			primeRow( __( 'User-Agent', 'w3tc-cache-insights' ), ua,
+				__( 'Identifies the primer in access logs; exclude it from analytics and whitelist it in bot blockers.', 'w3tc-cache-insights' ) ),
+		] );
+		container.appendChild( form );
+
+		// Actions: save + test.
+		var saveBtn = el( 'button', { class: 'button button-primary', type: 'button', text: __( 'Save settings', 'w3tc-cache-insights' ) } );
+		var testBtn = el( 'button', { class: 'button', type: 'button', text: __( 'Run self-test', 'w3tc-cache-insights' ) } );
+		var actionNote = el( 'span', { class: 'w3tcci-prime-note' } );
+		var testOut = el( 'div' );
+
+		saveBtn.addEventListener( 'click', function () {
+			saveBtn.disabled = true;
+			actionNote.textContent = __( 'Saving…', 'w3tc-cache-insights' );
+			apiFetch( {
+				path: ns + '/prime/settings',
+				method: 'POST',
+				data: {
+					enabled: enabled.checked,
+					scheduler: scheduler.value,
+					request_mode: mode.value,
+					origin_ip: originIp.value.trim(),
+					verify_tls: verifyTls.checked,
+					max_load: parseFloat( maxLoad.value ) || 0,
+					batch_size: parseInt( batch.value, 10 ) || 100,
+					delay_ms: parseInt( delay.value, 10 ) || 0,
+					refresh_threshold_pct: parseInt( threshold.value, 10 ) || 95,
+					retry_failed_hours: parseInt( retryHours.value, 10 ) || 0,
+					sitemap_url: sitemap.value.trim(),
+					self_test_url: testUrl.value.trim(),
+					user_agent: ua.value.trim(),
+				},
+			} ).then( function () {
+				reload();
+			} ).catch( function ( e ) {
+				saveBtn.disabled = false;
+				actionNote.textContent = ( e && e.message ) || __( 'Save failed.', 'w3tc-cache-insights' );
+			} );
+		} );
+
+		testBtn.addEventListener( 'click', function () {
+			testBtn.disabled = true;
+			testOut.innerHTML = '';
+			actionNote.textContent = __( 'Testing — the test page is re-rendered, this can take a few seconds…', 'w3tc-cache-insights' );
+			apiFetch( {
+				path: ns + '/prime/test',
+				method: 'POST',
+				data: { url: testUrl.value.trim() },
+			} ).then( function ( t ) {
+				testBtn.disabled = false;
+				actionNote.textContent = '';
+				var lines = [
+					__( 'URL:', 'w3tc-cache-insights' ) + ' ' + t.url,
+					__( 'Status:', 'w3tc-cache-insights' ) + ' ' + ( t.status === null ? '—' : t.status ) + ' · ' + t.timing_ms + 'ms',
+					__( 'Cache file:', 'w3tc-cache-insights' ) + ' ' + ( t.file || '—' ),
+					__( 'File exists:', 'w3tc-cache-insights' ) + ' ' + ( t.file_exists ? __( 'yes', 'w3tc-cache-insights' ) : __( 'no', 'w3tc-cache-insights' ) ),
+				];
+				if ( ! t.ok && t.error ) {
+					lines.push( t.error );
+				}
+				testOut.appendChild( el( 'div', { class: 'w3tcci-prime-test ' + ( t.ok ? 'is-ok' : 'is-fail' ) }, [
+					el( 'strong', { text: t.ok
+						? __( 'Pass — transport, vhost routing and URL→cache-path mapping all check out.', 'w3tc-cache-insights' )
+						: __( 'Fail', 'w3tc-cache-insights' ) } ),
+					el( 'pre', { text: lines.join( '\n' ) } ),
+				] ) );
+			} ).catch( function ( e ) {
+				testBtn.disabled = false;
+				actionNote.textContent = ( e && e.message ) || __( 'Test request failed.', 'w3tc-cache-insights' );
+			} );
+		} );
+
+		container.appendChild( el( 'p', { class: 'w3tcci-prime-actions' }, [ saveBtn, document.createTextNode( ' ' ), testBtn, document.createTextNode( ' ' ), actionNote ] ) );
+		container.appendChild( testOut );
+
+		container.appendChild( el( 'h3', { text: __( 'Recent runs', 'w3tc-cache-insights' ) } ) );
+		container.appendChild( renderPrimeRuns( data.runs ) );
+	}
+
 	function error( msg ) {
 		app.innerHTML = '';
 		app.appendChild( el( 'div', { class: 'notice notice-error' }, [ el( 'p', { text: msg } ) ] ) );
@@ -495,6 +790,21 @@
 			app.appendChild( meta );
 
 			app.appendChild( card( __( 'Cache modules', 'w3tc-cache-insights' ), renderModules( snapshot ) ) );
+
+			// Cache priming — status (with a live warm/cold stat scan),
+			// settings and self-test. Lazy so it never blocks the paint.
+			var primeBody = el( 'div', {}, [ el( 'p', { class: 'w3tcci-loading', text: __( 'Loading…', 'w3tc-cache-insights' ) } ) ] );
+			app.appendChild( card( __( 'Cache priming', 'w3tc-cache-insights' ), primeBody ) );
+			function loadPrime() {
+				apiFetch( { path: ns + '/prime/status?scan=true' } ).then( function ( prime ) {
+					renderPriming( prime, primeBody, loadPrime );
+				} ).catch( function () {
+					primeBody.innerHTML = '';
+					primeBody.appendChild( el( 'p', { class: 'description', text: __( 'Could not load priming status.', 'w3tc-cache-insights' ) } ) );
+				} );
+			}
+			loadPrime();
+
 			app.appendChild( card( __( 'Memory backends', 'w3tc-cache-insights' ), renderBackends( snapshot.backends ) ) );
 			app.appendChild( card( __( 'Recent flushes', 'w3tc-cache-insights' ), renderActivity( activity ) ) );
 
