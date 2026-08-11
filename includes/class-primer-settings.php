@@ -39,7 +39,7 @@ class Primer_Settings {
 			'verify_tls'            => false,
 			// 1-min load average above which a run stops. 0 = auto
 			// (0.75 × core count); negative disables the check.
-			'max_load'              => 0,
+			'max_load'              => 0.0,
 			'batch_size'            => 100,
 			'delay_ms'              => 250,
 			// Refresh a page when its cache age exceeds this % of
