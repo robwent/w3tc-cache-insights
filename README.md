@@ -21,7 +21,16 @@ It reuses W3TC's own measurement code rather than reinventing it, and is deliber
   - **Engine requirement:** the explorer needs **Disk: Enhanced** specifically. On **Disk: Basic** (hashed filenames) or **Redis/Memcached** (hashed keys) URLs can't be reconstructed, so it shows a clear explanation instead — the rest of the dashboard still works on any engine.
 - **Memory backends** — live Redis / Memcached / APCu stats (memory used, hit rate, gets/hits) for whichever backend W3TC is configured to use.
 - **Recent flushes** — a capped feed of cache flush/purge events captured from W3TC's public flush hooks.
-- **Purge log** — recent per-module purge entries, when W3TC's purge logging is enabled.
+- **Purge log** — recent per-module purge entries (who/what triggered each purge, with a backtrace), when W3TC's purge logging is enabled.
+  - **Enabling purge logging on the free version:** the *Purge Logs* checkboxes under **Performance → General Settings → Debug** are Pro-gated in the admin UI, but the logging itself lives in the free engine — the config flags just can't be ticked from the screen. Set them via WP-CLI and the free version logs fine:
+
+    ```
+    wp w3-total-cache option set pgcache.debug_purge true --type=boolean
+    wp w3-total-cache option set dbcache.debug_purge true --type=boolean
+    wp w3-total-cache option set objectcache.debug_purge true --type=boolean
+    ```
+
+    Logs land in `wp-content/cache/log/<key>/{pagecache,dbcache,objectcache}-purge.log` and this card surfaces the newest entries with backtraces. Caveat: saving W3TC settings in wp-admin can silently reset these flags (the Pro-gated checkboxes submit as unchecked), so re-check after any settings save. Turn logging off again the same way (`… false --type=boolean`) once you've caught your culprit — each purge writes a backtrace to disk.
 
 ## Cache priming (opt-in, 0.3.0+)
 

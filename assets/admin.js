@@ -206,13 +206,30 @@
 		return wrap;
 	}
 
-	function renderPurgeLog( modules ) {
+	// W3TC config flag that enables purge logging for each module. The
+	// checkbox for these is Pro-gated in W3TC's UI, but the free engine
+	// honours the flag when set via WP-CLI.
+	var PURGE_LOG_FLAGS = {
+		pagecache: 'pgcache.debug_purge',
+		dbcache: 'dbcache.debug_purge',
+		objectcache: 'objectcache.debug_purge',
+	};
+
+	function renderPurgeLog( modules, isPro ) {
 		var wrap = el( 'div' );
 		Object.keys( modules ).forEach( function ( key ) {
 			var mod = modules[ key ];
 			var body;
 			if ( ! mod.enabled ) {
-				body = el( 'p', { class: 'description', text: __( 'Purge logging is off for this module (enable it in W3TC → Debug).', 'w3tc-cache-insights' ) } );
+				if ( isPro ) {
+					body = el( 'p', { class: 'description', text: __( 'Purge logging is off for this module (enable it in Performance → General Settings → Debug).', 'w3tc-cache-insights' ) } );
+				} else {
+					var flag = PURGE_LOG_FLAGS[ key ] || key + '.debug_purge';
+					body = el( 'p', { class: 'description' }, [
+						document.createTextNode( __( 'Purge logging is off for this module. The checkbox in W3TC’s Debug settings is Pro-only, but the free engine still logs — enable it via WP-CLI:', 'w3tc-cache-insights' ) + ' ' ),
+						el( 'code', { text: 'wp w3-total-cache option set ' + flag + ' true --type=boolean' } ),
+					] );
+				}
 			} else if ( ! mod.entries.length ) {
 				body = el( 'p', { class: 'description', text: __( 'No entries.', 'w3tc-cache-insights' ) } );
 			} else {
@@ -791,6 +808,10 @@
 
 			app.appendChild( card( __( 'Cache modules', 'w3tc-cache-insights' ), renderModules( snapshot ) ) );
 
+			// Directly below the modules table, which points at it with
+			// "see backend below" for memory engines.
+			app.appendChild( card( __( 'Memory backends', 'w3tc-cache-insights' ), renderBackends( snapshot.backends ) ) );
+
 			// Cache priming — status (with a live warm/cold stat scan),
 			// settings and self-test. Lazy so it never blocks the paint.
 			var primeBody = el( 'div', {}, [ el( 'p', { class: 'w3tcci-loading', text: __( 'Loading…', 'w3tc-cache-insights' ) } ) ] );
@@ -805,7 +826,6 @@
 			}
 			loadPrime();
 
-			app.appendChild( card( __( 'Memory backends', 'w3tc-cache-insights' ), renderBackends( snapshot.backends ) ) );
 			app.appendChild( card( __( 'Recent flushes', 'w3tc-cache-insights' ), renderActivity( activity ) ) );
 
 			// Cache directory overview — everything under wp-content/cache,
@@ -825,7 +845,7 @@
 			app.appendChild( card( __( 'Page cache explorer', 'w3tc-cache-insights' ), treeBody ) );
 
 			// Purge log last — entries are collapsed but there can be many.
-			app.appendChild( card( __( 'Purge log', 'w3tc-cache-insights' ), renderPurgeLog( purge.modules ) ) );
+			app.appendChild( card( __( 'Purge log', 'w3tc-cache-insights' ), renderPurgeLog( purge.modules, purge.is_pro ) ) );
 
 			function navTree( path ) {
 				treeBody.innerHTML = '';

@@ -287,7 +287,17 @@ class REST {
 	 * @return \WP_REST_Response
 	 */
 	public function purge_log() {
-		return rest_ensure_response( array( 'modules' => ( new Purge_Log() )->get_all() ) );
+		$is_pro = false;
+		if ( class_exists( '\W3TC\Util_Environment' ) && method_exists( '\W3TC\Util_Environment', 'is_w3tc_pro' ) && function_exists( 'w3tc_config' ) ) {
+			$is_pro = (bool) \W3TC\Util_Environment::is_w3tc_pro( w3tc_config() );
+		}
+
+		return rest_ensure_response(
+			array(
+				'modules' => ( new Purge_Log() )->get_all(),
+				'is_pro'  => $is_pro,
+			)
+		);
 	}
 
 	/**
