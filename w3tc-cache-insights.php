@@ -3,20 +3,21 @@
  * Plugin Name:       W3TC Cache Insights
  * Plugin URI:        https://github.com/robwent/w3tc-cache-insights
  * Description:        A lightweight dashboard that shows what W3 Total Cache is actually caching — sizes, entry counts, backend stats, recent purges and a live flush feed — plus a safe cleanup for leftover _old files and an opt-in origin cache primer that keeps the page cache warm after purges. Reuses W3TC's own measurement code; no debug logging or Pro licence required.
- * Version:           0.3.0
+ * Version:           0.4.0
  * Requires at least:  5.6
  * Requires PHP:       7.2
  * Author:            Robert Went
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       w3tc-cache-insights
+ * Update URI:        https://github.com/robwent/w3tc-cache-insights
  *
  * @package W3TC_Cache_Insights
  */
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'W3TCCI_VERSION', '0.3.0' );
+define( 'W3TCCI_VERSION', '0.4.0' );
 define( 'W3TCCI_FILE', __FILE__ );
 define( 'W3TCCI_DIR', plugin_dir_path( __FILE__ ) );
 define( 'W3TCCI_URL', plugin_dir_url( __FILE__ ) );
@@ -42,6 +43,7 @@ require_once W3TCCI_DIR . 'includes/class-primer.php';
 require_once W3TCCI_DIR . 'includes/class-rest.php';
 require_once W3TCCI_DIR . 'includes/class-admin.php';
 require_once W3TCCI_DIR . 'includes/class-dashboard-widget.php';
+require_once W3TCCI_DIR . 'includes/class-github-updater.php';
 require_once W3TCCI_DIR . 'includes/class-plugin.php';
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
@@ -79,3 +81,9 @@ function w3tcci_bootstrap() {
 	\W3TCCI\Plugin::instance()->init();
 }
 add_action( 'plugins_loaded', 'w3tcci_bootstrap', 20 );
+
+// Self-hosted updates from GitHub releases (independent of W3TC being active,
+// and guarded like the bootstrap above against half-finished deploys).
+if ( class_exists( '\W3TCCI\GitHub_Updater' ) ) {
+	( new \W3TCCI\GitHub_Updater() )->register();
+}
