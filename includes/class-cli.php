@@ -144,7 +144,7 @@ class CLI {
 		$counts   = Primer_Store::counts();
 
 		\WP_CLI::log( 'Enabled:        ' . ( $settings['enabled'] ? 'yes' : 'no' ) );
-		\WP_CLI::log( 'Request mode:   ' . $settings['request_mode'] . ( 'loopback' === $settings['request_mode'] ? ' (' . $settings['origin_ip'] . ')' : '' ) );
+		\WP_CLI::log( 'Request mode:   ' . $settings['request_mode'] . ( 'loopback' === $settings['request_mode'] ? ' (' . $settings['origin_ip'] . ( ! empty( $settings['origin_port'] ) ? ':' . $settings['origin_port'] : '' ) . ')' : '' ) );
 		\WP_CLI::log( 'Sitemap:        ' . Primer_Settings::sitemap_url() );
 		\WP_CLI::log( 'Synced:         ' . ( Primer_Store::synced_at() ? gmdate( 'Y-m-d H:i:s', Primer_Store::synced_at() ) . ' UTC' : 'never' ) );
 		\WP_CLI::log( 'Inventory:      ' . $counts['in_sitemap'] . ' in sitemap (' . $counts['total'] . ' total, ' . $counts['errored'] . ' erroring)' );

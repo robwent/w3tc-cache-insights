@@ -3,7 +3,7 @@
  * Plugin Name:       W3TC Cache Insights
  * Plugin URI:        https://github.com/robwent/w3tc-cache-insights
  * Description:        A lightweight dashboard that shows what W3 Total Cache is actually caching — sizes, entry counts, backend stats, recent purges and a live flush feed — plus a safe cleanup for leftover _old files and an opt-in origin cache primer that keeps the page cache warm after purges. Reuses W3TC's own measurement code; no debug logging or Pro licence required.
- * Version:           0.4.0
+ * Version:           0.4.1
  * Requires at least:  5.6
  * Requires PHP:       7.2
  * Author:            Robert Went
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'W3TCCI_VERSION', '0.4.0' );
+define( 'W3TCCI_VERSION', '0.4.1' );
 define( 'W3TCCI_FILE', __FILE__ );
 define( 'W3TCCI_DIR', plugin_dir_path( __FILE__ ) );
 define( 'W3TCCI_URL', plugin_dir_url( __FILE__ ) );

@@ -8,7 +8,9 @@
  *              than caching it; non-CF sites have no edge at all).
  *  - loopback: connect to the origin itself (default 127.0.0.1) while
  *              presenting the real hostname in SNI + Host via CURLOPT_RESOLVE
- *              — curl's --resolve. Required where an edge (Cloudflare APO /
+ *              — curl's --resolve, or --connect-to when an origin port is
+ *              set (a caching reverse proxy such as Engintron on 443 in
+ *              front of Apache on 8443). Required where an edge (Cloudflare APO /
  *              cache-everything) caches HTML: a public request can be answered
  *              at the edge and silently skip the origin, leaving the gap in
  *              place while the crawler swears it visited. Also immune to bot
@@ -37,11 +39,11 @@ class Requester {
 	 * problem worth surfacing, and following it would prime the wrong key.
 	 *
 	 * @param string $url         Absolute URL.
-	 * @param array  $settings    Primer settings (request_mode, origin_ip,
+	 * @param array  $settings    Primer settings (request_mode, origin_ip, origin_port,
 	 *                            verify_tls, user_agent, request_timeout).
 	 * @param bool   $return_body Include the response body (prime requests
 	 *                            only trigger a render, so they skip it).
-	 * @return array{status:int|null,timing_ms:int,error:string,body:string|null}
+	 * @return array{status:int|null,timing_ms:int,error:string,body:string|null,headers:array<string,string>}
 	 */
 	public static function fetch( $url, $settings, $return_body = false ) {
 		if ( ! function_exists( 'curl_init' ) ) {
@@ -50,11 +52,13 @@ class Requester {
 				'timing_ms' => 0,
 				'error'     => 'curl extension not available',
 				'body'      => null,
+				'headers'   => array(),
 			);
 		}
 
 		$timeout = max( 5, (int) $settings['request_timeout'] );
 		$ch      = curl_init();
+		$headers = array();
 
 		// phpcs:disable WordPress.WP.AlternativeFunctions -- CURLOPT_RESOLVE has no WP HTTP API equivalent.
 		curl_setopt_array(
@@ -68,6 +72,15 @@ class Requester {
 				CURLOPT_USERAGENT      => (string) $settings['user_agent'],
 				CURLOPT_ENCODING       => '', // Advertise all supported encodings.
 				CURLOPT_HTTPHEADER     => array( 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' ),
+				// Keep response headers (last value per name, lowercased) so a
+				// miss can be explained, e.g. an upstream proxy cache HIT.
+				CURLOPT_HEADERFUNCTION => static function ( $handle, $line ) use ( &$headers ) {
+					$pos = strpos( $line, ':' );
+					if ( false !== $pos ) {
+						$headers[ strtolower( trim( substr( $line, 0, $pos ) ) ) ] = trim( substr( $line, $pos + 1 ) );
+					}
+					return strlen( $line );
+				},
 			)
 		);
 
@@ -86,7 +99,19 @@ class Requester {
 			$https = ! isset( $parts['scheme'] ) || 'https' === $parts['scheme'];
 			$port  = isset( $parts['port'] ) ? (int) $parts['port'] : ( $https ? 443 : 80 );
 
-			curl_setopt( $ch, CURLOPT_RESOLVE, array( $host . ':' . $port . ':' . $settings['origin_ip'] ) );
+			$origin_port = isset( $settings['origin_port'] ) ? (int) $settings['origin_port'] : 0;
+
+			if ( $origin_port > 0 && $origin_port !== $port && defined( 'CURLOPT_CONNECT_TO' ) ) {
+				// --connect-to: same Host + SNI, but the TCP connection goes
+				// to origin_ip:origin_port (e.g. Apache behind Engintron).
+				$ip = (string) $settings['origin_ip'];
+				if ( false !== strpos( $ip, ':' ) && '[' !== substr( $ip, 0, 1 ) ) {
+					$ip = '[' . $ip . ']';
+				}
+				curl_setopt( $ch, CURLOPT_CONNECT_TO, array( $host . ':' . $port . ':' . $ip . ':' . $origin_port ) );
+			} else {
+				curl_setopt( $ch, CURLOPT_RESOLVE, array( $host . ':' . $port . ':' . $settings['origin_ip'] ) );
+			}
 		}
 
 		$start = microtime( true );
@@ -104,7 +129,44 @@ class Requester {
 			'timing_ms' => (int) round( ( microtime( true ) - $start ) * 1000 ),
 			'error'     => $error,
 			'body'      => $return_body && is_string( $body ) ? $body : null,
+			'headers'   => $headers,
 		);
+	}
+
+	/**
+	 * Explain why a 200 response left no cache file, from what the response
+	 * itself says: an upstream cache answering (so the origin never ran),
+	 * W3TC's own reject reason in its footer comment, or no W3TC footer at
+	 * all (another vhost or something other than WordPress answered).
+	 *
+	 * @param array $result A fetch() result fetched with $return_body.
+	 * @return string Empty when nothing useful can be said.
+	 */
+	public static function diagnose( $result ) {
+		$headers = isset( $result['headers'] ) && is_array( $result['headers'] ) ? $result['headers'] : array();
+
+		foreach ( array( 'x-nginx-upstream-cache-status', 'x-proxy-cache', 'x-cache', 'cf-cache-status', 'x-varnish-cache', 'x-litespeed-cache' ) as $name ) {
+			if ( isset( $headers[ $name ] ) && 0 === stripos( $headers[ $name ], 'HIT' ) ) {
+				return 'an upstream cache answered (' . $name . ': ' . $headers[ $name ] . ') — the request never reached WordPress; in loopback mode point the origin IP/port at the web server behind the proxy';
+			}
+		}
+
+		$body = isset( $result['body'] ) && is_string( $result['body'] ) ? $result['body'] : '';
+		if ( '' === $body ) {
+			return '';
+		}
+
+		// W3TC's footer: "Page Caching using Disk: Enhanced (reason)"; the
+		// parenthesised part is present only when the page was not cached.
+		if ( preg_match( '/Page Caching using [^\r\n(]*?\(([^)\r\n]+)\)/', $body, $m ) ) {
+			return 'W3TC did not cache the page: ' . trim( $m[1] );
+		}
+
+		if ( false === strpos( $body, 'W3 Total Cache' ) ) {
+			return 'the response has no W3 Total Cache footer — another vhost or something other than WordPress may have answered (or W3TC\'s footer comment is disabled)';
+		}
+
+		return '';
 	}
 
 	/**
@@ -139,7 +201,7 @@ class Requester {
 			Cache_Map::unlink_variants( $url );
 		}
 
-		$result = self::fetch( $url, $settings );
+		$result = self::fetch( $url, $settings, true );
 
 		if ( null === $file ) {
 			return array_merge(
@@ -164,7 +226,10 @@ class Requester {
 			if ( 200 !== $result['status'] ) {
 				$error = 'Expected HTTP 200, got ' . var_export( $result['status'], true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
 			} else {
-				$error = 'Request succeeded but the expected cache file did not appear — the page may be excluded from caching, another vhost answered, or an edge cache served the request.';
+				$reason = self::diagnose( $result );
+				$error  = '' !== $reason
+					? 'Request succeeded but the expected cache file did not appear: ' . $reason . '.'
+					: 'Request succeeded but the expected cache file did not appear — the page may be excluded from caching, another vhost answered, or an edge cache served the request.';
 			}
 		}
 

@@ -209,14 +209,16 @@ class Primer {
 					Cache_Map::unlink_variants( $url );
 				}
 
-				$result = Requester::fetch( $url, $settings );
+				$result = Requester::fetch( $url, $settings, true );
 				++$made;
 
 				$ok  = 200 === $result['status'] && Cache_Map::is_cached( $url );
 				$err = $result['error'];
 				if ( ! $ok && '' === $err && 200 === $result['status'] ) {
-					$err = 'no cache file written (page excluded from caching?)';
+					$reason = Requester::diagnose( $result );
+					$err    = '' !== $reason ? 'no cache file written: ' . $reason : 'no cache file written (page excluded from caching?)';
 				}
+				unset( $result['body'] );
 
 				Primer_Store::record_result( $id, $result['status'], $result['timing_ms'], $ok ? '' : $err );
 

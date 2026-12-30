@@ -31,6 +31,11 @@ class Primer_Settings {
 			// an edge (Cloudflare APO / cache-everything) caches HTML.
 			'request_mode'          => 'public',
 			'origin_ip'             => '127.0.0.1',
+			// Loopback only. 0 = the URL's own port (443/80). Set it where a
+			// reverse proxy that caches HTML sits on 443 in front of the web
+			// server (cPanel + Engintron: Apache on 8443/8080), so priming
+			// requests reach the server that writes W3TC's cache files.
+			'origin_port'           => 0,
 			// Captured from $_SERVER on settings reads (web request only —
 			// CLI has no server vars); offered in the UI as an alternative
 			// for hosts whose vhost doesn't answer on loopback.
@@ -50,8 +55,8 @@ class Primer_Settings {
 			// this many hours, not every tick. 0 = always retry.
 			'retry_failed_hours'    => 12,
 			'user_agent'            => 'W3TC-Cache-Primer/' . W3TCCI_VERSION . ' (+https://github.com/robwent/w3tc-cache-insights)',
-			// Empty = auto-detect (Yoast sitemap_index.xml, else core
-			// wp-sitemap.xml).
+			// Empty = auto-detect (Yoast/Rank Math sitemap_index.xml, else
+			// core wp-sitemap.xml).
 			'sitemap_url'           => '',
 			// Re-ingest the sitemap when the inventory is older than this.
 			'sitemap_ttl_hours'     => 12,
@@ -119,6 +124,9 @@ class Primer_Settings {
 		if ( ! in_array( $current['request_mode'], array( 'public', 'loopback' ), true ) ) {
 			$current['request_mode'] = 'public';
 		}
+		if ( $current['origin_port'] < 0 || $current['origin_port'] > 65535 ) {
+			$current['origin_port'] = 0;
+		}
 		if ( ! in_array( $current['scheduler'], array( 'system', 'wpcron' ), true ) ) {
 			$current['scheduler'] = 'system';
 		}
@@ -130,7 +138,7 @@ class Primer_Settings {
 
 	/**
 	 * The sitemap URL to ingest: the configured one, else Yoast's index when
-	 * Yoast is active, else core's wp-sitemap.xml.
+	 * Yoast or Rank Math is active, else core's wp-sitemap.xml.
 	 *
 	 * @return string
 	 */
@@ -141,6 +149,11 @@ class Primer_Settings {
 		}
 
 		if ( defined( 'WPSEO_VERSION' ) ) {
+			return home_url( '/sitemap_index.xml' );
+		}
+
+		// Rank Math only replaces core sitemaps when its Sitemap module is on.
+		if ( class_exists( '\\RankMath\\Helper' ) && is_callable( array( '\\RankMath\\Helper', 'is_module_active' ) ) && \RankMath\Helper::is_module_active( 'sitemap' ) ) {
 			return home_url( '/sitemap_index.xml' );
 		}
 

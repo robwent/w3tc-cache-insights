@@ -662,6 +662,7 @@
 			loopback: __( 'Loopback — connect to the origin itself (Cloudflare APO / edge-cached HTML)', 'w3tc-cache-insights' ),
 		} );
 		var originIp = input( 'w3tcci-p-origin', 'text', s.origin_ip, { class: 'regular-text' } );
+		var originPort = input( 'w3tcci-p-origin-port', 'number', s.origin_port, { min: '0', max: '65535', class: 'small-text' } );
 		var verifyTls = input( 'w3tcci-p-tls', 'checkbox', s.verify_tls );
 		var maxLoad = input( 'w3tcci-p-load', 'number', s.max_load, { step: '0.1', class: 'small-text' } );
 		var batch = input( 'w3tcci-p-batch', 'number', s.batch_size, { min: '1', class: 'small-text' } );
@@ -683,6 +684,8 @@
 				s.detected_ip && s.detected_ip !== s.origin_ip
 					? __( 'Detected server IP:', 'w3tc-cache-insights' ) + ' ' + s.detected_ip + ' — ' + __( 'try it if 127.0.0.1 fails the test.', 'w3tc-cache-insights' )
 					: __( '127.0.0.1 works on most single-server sites.', 'w3tc-cache-insights' ) ),
+			primeRow( __( 'Origin port (loopback)', 'w3tc-cache-insights' ), originPort,
+				__( '0 = the URL\'s own port. Set it when a caching proxy sits on 443 in front of the web server, e.g. cPanel + Engintron: 8443 (Apache). On cPanel use the server\'s public IP, not 127.0.0.1 — Apache vhosts bind to it.', 'w3tc-cache-insights' ) ),
 			primeRow( __( 'Verify TLS', 'w3tc-cache-insights' ), verifyTls,
 				__( 'Leave off for loopback (origin certs are rarely publicly trusted) and self-signed local sites.', 'w3tc-cache-insights' ) ),
 			primeRow( __( 'Max server load', 'w3tc-cache-insights' ), maxLoad,
@@ -720,6 +723,7 @@
 					scheduler: scheduler.value,
 					request_mode: mode.value,
 					origin_ip: originIp.value.trim(),
+					origin_port: parseInt( originPort.value, 10 ) || 0,
 					verify_tls: verifyTls.checked,
 					max_load: parseFloat( maxLoad.value ) || 0,
 					batch_size: parseInt( batch.value, 10 ) || 100,
